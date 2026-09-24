@@ -1,27 +1,41 @@
-# PiggyVoyager
+<img src="assets/banner.svg" width="100%" alt="PiggyVoyager 我们的旅行相册" />
 
-> 属于我们两个人的旅行相册 —— 把一起去过的地方、看过的风景、留下的回忆，都装进这里。
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-## 项目简介
+<img align="right" width="110" hspace="20" src="assets/IMG_3968.gif" alt="封面动画" />
+
+> 💕 属于我们两个人的旅行相册 —— 把一起去过的地方、看过的风景、留下的回忆，都装进这里。
+
+## 📖 项目简介
+
+<img align="right" width="150" hspace="20" src="assets/IMG_3969.gif" alt="旅行插画" />
 
 PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：出国旅行时，我们希望随时随地访问自己的照片服务，并把照片安全、长久地保存下来。因此项目部署在 Cloudflare 边缘网络，实现全球低延迟访问。
 
-## 技术栈
+<p align="center">🌸 ── ✈️ ── 🌸</p>
+
+## 🛠️ 技术栈
 
 - **后端**：Python 3.12 / FastAPI
 - **架构**：领域驱动设计（DDD）四层架构 + Protocol-Factory-Infrastructure 依赖注入
 - **存储**：Cloudflare R2（照片）；元数据数据库待定
 - **部署**：Cloudflare（Python 运行时，具体方案待定）
 
-## 功能特性
+<p align="center">🌸 ── ✈️ ── 🌸</p>
 
-- **私密访问**：完全私有，仅我们两人可访问，不对外开放
-- **全球访问**：部署在 Cloudflare 边缘网络，出国旅行也能低延迟访问
-- **照片持久化存储**：照片安全、长久地保存在云端（Cloudflare R2）
-- **简单搜索**：按关键词、地点或时间快速找到想看的照片
-- **温馨可爱的前端**：温暖治愈的视觉风格
+## ✨ 功能特性
 
-## 架构设计
+<img align="right" width="150" hspace="20" src="assets/IMG_3980.gif" alt="功能插画" />
+
+- 🔒 **私密访问**：完全私有，仅我们两人可访问，不对外开放
+- 🌍 **全球访问**：部署在 Cloudflare 边缘网络，出国旅行也能低延迟访问
+- 📦 **照片持久化存储**：照片安全、长久地保存在云端（Cloudflare R2）
+- 🔍 **简单搜索**：按关键词、地点或时间快速找到想看的照片
+- 🧸 **温馨可爱的前端**：温暖治愈的视觉风格
+
+<p align="center">🌸 ── ✈️ ── 🌸</p>
+
+## 🏗️ 架构设计
 
 采用 DDD 四层架构，依赖由外向内单向流动：
 
@@ -35,7 +49,9 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 
 具体设计准则与检查清单见 `.claude/CLAUDE.md`。
 
-## 目录结构（规划中）
+<p align="center">🌸 ── ✈️ ── 🌸</p>
+
+## 📁 目录结构（规划中）
 
 ```
 app/
@@ -46,11 +62,17 @@ app/
   infrastructure/   # 基础设施层：数据库、文件存储、外部 API
 ```
 
-## 快速开始
+<p align="center">🌸 ── ✈️ ── 🌸</p>
+
+## 🚀 快速开始
 
 > 待项目骨架搭建完成后补充。
 
-## 开发规范
+<p align="center">🌸 ── ✈️ ── 🌸</p>
+
+## 📝 开发规范
+
+<img align="right" width="150" hspace="20" src="assets/IMG_3992.gif" alt="结尾插画" />
 
 - 架构准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
