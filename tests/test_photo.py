@@ -1,0 +1,27 @@
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.domain.photo import Photo
+
+
+def test_photo_defaults_optional_fields() -> None:
+    photo = Photo(id=uuid4(), r2_key="photos/2024/08/abc.jpg", filename="IMG_1234.jpg")
+    assert photo.taken_at is None
+    assert photo.location is None
+    assert photo.tags == []
+    assert photo.caption == ""
+    assert photo.created_at is not None
+    assert photo.updated_at is not None
+
+
+def test_photo_is_frozen() -> None:
+    photo = Photo(id=uuid4(), r2_key="k", filename="f.jpg")
+    with pytest.raises(ValidationError):
+        photo.caption = "x"
+
+
+def test_photo_rejects_missing_required() -> None:
+    with pytest.raises(ValidationError):
+        Photo(r2_key="k", filename="f.jpg")  # type: ignore[call-arg]

@@ -1,0 +1,26 @@
+import asyncio
+from typing import Any
+
+from app.config import Settings
+from app.infrastructure.cookie_auth import CookieAuth
+from app.infrastructure.r2_client import R2Client
+from app.infrastructure.r2_metadata_repository import R2MetadataRepository
+from app.infrastructure.r2_photo_storage import R2PhotoStorage
+from app.service.album_service import AlbumService
+from app.service.auth_service import AuthService
+from app.service.photo_service import PhotoService
+
+
+async def bootstrap(settings: Settings, app_state: Any) -> None:
+    """Wire infrastructure, load the metadata index, and inject services onto app_state."""
+    client = R2Client(settings)
+    storage = R2PhotoStorage(client)
+    repository = R2MetadataRepository(client, settings.metadata_index_key)
+    auth = CookieAuth(settings.auth_password, settings.session_secret_key)
+
+    album = await repository.load()
+    lock = asyncio.Lock()
+
+    app_state.photo_service = PhotoService(album, storage, repository, lock)
+    app_state.album_service = AlbumService(album)
+    app_state.auth_service = AuthService(auth)

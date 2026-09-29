@@ -1,0 +1,74 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+
+from app.api.deps import get_album_service, get_current_session, get_photo_service
+from app.domain.search_query import SearchQuery
+from app.service.album_service import AlbumService
+from app.service.photo_service import PhotoService
+
+router = APIRouter(prefix="/api/photos", dependencies=[Depends(get_current_session)])
+
+
+@router.get("")
+async def list_photos(
+    album: Annotated[AlbumService, Depends(get_album_service)],
+    keyword: str | None = None,
+    location: str | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> dict:
+    query = SearchQuery(keyword=keyword, location=location, start=start, end=end)
+    photos = album.search(query)[offset : offset + limit]
+    return {"data": [photo.model_dump(mode="json") for photo in photos]}
+
+
+@router.get("/{photo_id}")
+async def get_photo(
+    photo_id: UUID,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    photo = photos.get(photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="照片不存在")
+    return {"data": photo.model_dump(mode="json")}
+
+
+@router.get("/{photo_id}/content")
+async def get_photo_content(
+    photo_id: UUID,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> Response:
+    result = await photos.get_content(photo_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="照片不存在")
+    content, content_type = result
+    return Response(content=content, media_type=content_type)
+
+
+@router.post("", status_code=201)
+async def upload_photo(
+    file: Annotated[UploadFile, File()],
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+    taken_at: Annotated[datetime | None, Form()] = None,
+    location: Annotated[str | None, Form()] = None,
+    tags: Annotated[str | None, Form()] = None,
+    caption: Annotated[str, Form()] = "",
+) -> dict:
+    content = await file.read()
+    tag_list = [tag.strip() for tag in tags.split(",") if tag.strip()] if tags else []
+    photo = await photos.upload(
+        content=content,
+        filename=file.filename or "photo.jpg",
+        content_type=file.content_type or "application/octet-stream",
+        taken_at=taken_at,
+        location=location,
+        tags=tag_list,
+        caption=caption,
+    )
+    return {"data": photo.model_dump(mode="json")}

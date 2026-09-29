@@ -39,5 +39,11 @@ build/
 .coverage
 htmlcov/
 
+# Cloudflare / Node
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+
 # Claude Code local settings
 .claude/settings.local.json

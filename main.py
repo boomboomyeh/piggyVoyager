@@ -1,0 +1,31 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from app.api.errors import register_error_handlers
+from app.api.routes_auth import router as auth_router
+from app.api.routes_photo import router as photo_router
+from app.config import Settings
+from app.service import bootstrap
+
+_STATIC_DIR = Path(__file__).parent / "static"
+
+
+def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await bootstrap(Settings(), app.state)
+        yield
+
+    app = FastAPI(lifespan=lifespan)
+    register_error_handlers(app)
+    app.include_router(auth_router)
+    app.include_router(photo_router)
+    app.mount("/", StaticFiles(directory=str(_STATIC_DIR), html=True), name="static")
+    return app
+
+
+app = create_app()

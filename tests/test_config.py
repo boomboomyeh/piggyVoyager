@@ -1,0 +1,27 @@
+import pytest
+
+from app.config import Settings
+
+
+def _set_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("R2_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "key")
+    monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setenv("R2_BUCKET_NAME", "bucket")
+    monkeypatch.setenv("AUTH_PASSWORD", "pw")
+    monkeypatch.setenv("SESSION_SECRET_KEY", "sess")
+
+
+def test_settings_loads_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    settings = Settings()  # type: ignore[call-arg]
+    assert settings.r2_account_id == "acct"
+    assert settings.metadata_index_key == "index.json"
+    assert settings.r2_endpoint == "https://acct.r2.cloudflarestorage.com"
+
+
+def test_settings_uses_custom_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("R2_ENDPOINT_URL", "https://custom.example.com")
+    settings = Settings()  # type: ignore[call-arg]
+    assert settings.r2_endpoint == "https://custom.example.com"

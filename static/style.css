@@ -1,0 +1,165 @@
+:root {
+  --pink: #f7a8c4;
+  --cream: #fff7f0;
+  --text: #5a4a42;
+  --muted: #b9a79e;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background: var(--cream);
+  color: var(--text);
+}
+
+.hidden {
+  display: none !important;
+}
+
+button {
+  cursor: pointer;
+}
+
+#login-view {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-card {
+  width: 320px;
+  padding: 40px 32px;
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 8px 30px rgba(247, 168, 196, 0.3);
+  text-align: center;
+}
+
+.login-card h1 {
+  font-size: 24px;
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  color: var(--muted);
+  margin-bottom: 24px;
+  font-size: 14px;
+}
+
+.login-card input,
+.login-card button {
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.login-card input {
+  border: 1px solid #f0d9dd;
+}
+
+.login-card button {
+  border: none;
+  background: var(--pink);
+  color: #fff;
+}
+
+.error {
+  color: #e07a7a;
+  font-size: 13px;
+  min-height: 18px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 24px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+header h1 {
+  font-size: 20px;
+}
+
+.search-bar {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  min-width: 220px;
+}
+
+.search-bar input {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid #f0d9dd;
+  border-radius: 12px;
+}
+
+header button,
+.search-bar button {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 12px;
+  background: var(--pink);
+  color: #fff;
+}
+
+#upload-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 24px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 16px;
+}
+
+#upload-form input {
+  padding: 10px;
+  border: 1px solid #f0d9dd;
+  border-radius: 10px;
+}
+
+#photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+  padding: 24px;
+}
+
+.photo-card {
+  background: #fff;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.photo-card img {
+  width: 100%;
+  height: 220px;
+  object-fit: cover;
+  display: block;
+}
+
+.photo-card figcaption {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #8a7a72;
+}
+
+.empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: var(--muted);
+  padding: 60px 0;
+}
