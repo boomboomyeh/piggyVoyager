@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -55,7 +56,7 @@ class PhotoService:
     def get(self, photo_id: UUID) -> Photo | None:
         return self._album.get(photo_id)
 
-    async def get_content(self, photo_id: UUID) -> tuple[bytes, str] | None:
+    async def get_content(self, photo_id: UUID) -> tuple[AsyncIterator[bytes], str] | None:
         photo = self._album.get(photo_id)
         if photo is None:
             return None
