@@ -156,3 +156,36 @@ def test_batch_upload_returns_partial_results(client: TestClient) -> None:
 
     listing = client.get("/api/photos").json()["data"]
     assert len(listing) == 2
+
+
+def test_delete_photo(client: TestClient) -> None:
+    _login(client)
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
+    )
+    photo_id = upload.json()["data"]["id"]
+    resp = client.delete(f"/api/photos/{photo_id}")
+    assert resp.status_code == 200
+    assert resp.json() == {"data": {"deleted": True}}
+    assert client.get(f"/api/photos/{photo_id}").status_code == 404
+    assert client.get("/api/photos").json()["data"] == []
+    assert client.delete(f"/api/photos/{photo_id}").status_code == 404
+
+
+def test_batch_delete_photo(client: TestClient) -> None:
+    _login(client)
+    ids = []
+    for i in range(2):
+        upload = client.post(
+            "/api/photos",
+            files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
+        )
+        ids.append(upload.json()["data"]["id"])
+    missing_id = "12345678-1234-5678-1234-567812345678"
+    resp = client.post("/api/photos/batch-delete", json={"ids": [*ids, missing_id]})
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert sorted(data["deleted"]) == sorted(ids)
+    assert data["missing"] == [missing_id]
+    assert client.get("/api/photos").json()["data"] == []

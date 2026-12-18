@@ -81,6 +81,36 @@ class PhotoService:
     def get(self, photo_id: UUID) -> Photo | None:
         return self._album.get(photo_id)
 
+    async def delete_photos(self, photo_ids: list[UUID]) -> tuple[list[UUID], list[UUID]]:
+        """Delete photos from the index and then remove all their R2 objects."""
+        missing: list[UUID] = []
+        removed: list[Photo] = []
+        async with self._lock:
+            for photo_id in dict.fromkeys(photo_ids):
+                photo = self._album.get(photo_id)
+                if photo is None:
+                    missing.append(photo_id)
+                    continue
+                removed.append(photo)
+                self._album.remove(photo_id)
+            if removed:
+                try:
+                    await self._repository.save(self._album)
+                except Exception:
+                    for photo in removed:
+                        self._album.add(photo)
+                    raise
+
+        for photo in removed:
+            for key in (photo.r2_key, photo.webp_key, photo.jpeg_key):
+                if key is None:
+                    continue
+                try:
+                    await self._storage.delete_photo(key)
+                except Exception:
+                    logger.warning("Failed to delete photo object %s", key)
+        return [photo.id for photo in removed], missing
+
     async def get_content(
         self,
         photo_id: UUID,

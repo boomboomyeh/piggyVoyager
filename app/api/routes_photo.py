@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from app.api.deps import (
     get_album_service,
@@ -123,6 +124,35 @@ async def upload_photos_batch(
         else:
             uploaded.append(photo.model_dump(mode="json"))
     return {"data": {"photos": uploaded, "errors": errors}}
+
+
+class BatchDeleteRequest(BaseModel):
+    ids: list[UUID]
+
+
+@router.delete("/{photo_id}")
+async def delete_photo(
+    photo_id: UUID,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    deleted, _ = await photos.delete_photos([photo_id])
+    if not deleted:
+        raise HTTPException(status_code=404, detail="照片不存在")
+    return {"data": {"deleted": True}}
+
+
+@router.post("/batch-delete")
+async def delete_photos_batch(
+    body: BatchDeleteRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    deleted, missing = await photos.delete_photos(body.ids)
+    return {
+        "data": {
+            "deleted": [str(photo_id) for photo_id in deleted],
+            "missing": [str(photo_id) for photo_id in missing],
+        }
+    }
 
 
 def _split_tags(tags: str | None) -> list[str]:

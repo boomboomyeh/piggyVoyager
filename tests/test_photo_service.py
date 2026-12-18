@@ -133,3 +133,22 @@ def test_upload_rolls_back_album_and_deletes_object_when_index_save_fails() -> N
     assert album.all() == []
     assert client.objects == {}
     assert len(client.deleted) == 1
+
+
+def test_delete_photos_removes_all_variants_and_index() -> None:
+    service, client = _service()
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    client.objects[photo.r2_key + ".webp"] = (b"webp", "image/webp")
+    photo_with_variants = photo.model_copy(
+        update={"webp_key": photo.r2_key + ".webp", "processing_status": "ready"}
+    )
+    assert service._album is not None  # type: ignore[attr-defined]
+    service._album.add(photo_with_variants)  # type: ignore[attr-defined]
+
+    deleted, missing = asyncio.run(service.delete_photos([photo.id]))
+    assert deleted == [photo.id]
+    assert missing == []
+    assert photo.r2_key not in client.objects
+    assert photo.r2_key + ".webp" not in client.objects
+    assert photo.r2_key + ".webp" in client.deleted
+    assert service.get(photo.id) is None

@@ -28,6 +28,12 @@
       <button id="logout-btn">退出</button>
     </header>
 
+    <div id="selection-bar" class="toolbar hidden">
+      <label><input id="select-all" type="checkbox"> 全选本页</label>
+      <span id="selected-count">已选 0 张</span>
+      <button id="delete-selected" disabled>删除所选</button>
+    </div>
+
     <div id="upload-form" class="hidden">
       <input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.cr2,.heic,.heif,image/jpeg,image/png,image/webp" multiple>
       <input id="location" type="text" placeholder="地点（如：东京·浅草寺）">

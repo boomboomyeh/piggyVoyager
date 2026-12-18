@@ -138,10 +138,63 @@ header button,
 }
 
 .photo-card {
+  position: relative;
   background: #fff;
   border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 24px 0;
+  padding: 10px 16px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  font-size: 14px;
+}
+
+.toolbar button,
+.toolbar select {
+  padding: 8px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--pink);
+  color: #fff;
+}
+
+.toolbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.card-actions {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.photo-select {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--pink);
+}
+
+.delete-single {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #e07a7a;
+  font-size: 12px;
 }
 
 .photo-card img {
