@@ -130,6 +130,26 @@ class BatchDeleteRequest(BaseModel):
     ids: list[UUID]
 
 
+class DownloadRequest(BaseModel):
+    ids: list[UUID]
+    format: Literal["original", "webp", "jpeg"] = "original"
+
+
+@router.post("/download")
+async def download_photos(
+    body: DownloadRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> StreamingResponse:
+    entries = photos.plan_archive(body.ids, body.format)
+    if not entries:
+        raise HTTPException(status_code=404, detail="没有可下载的照片")
+    return StreamingResponse(
+        photos.stream_archive(entries),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="piggyvoyager-photos.zip"'},
+    )
+
+
 @router.delete("/{photo_id}")
 async def delete_photo(
     photo_id: UUID,

@@ -97,7 +97,7 @@
 | 9.2 | 上传校验 + 异步转换管线：魔数校验器；Pillow/rawpy/pillow-heif 转换器；ConversionService 队列/worker/启动恢复；`content?variant=`；补 UT | ✅ 已完成 | 新增 `domain/image_format.py`（魔数识别/校验/错误类型）；`PillowImageConverter`（WebP 缩放/alpha/EXIF、CR2→JPEG+WebP、HEIF 解码）；`ConversionService` 队列/单 worker/启动恢复/失败状态/删除回滚；`PhotoService` 校验上传、入队转换、`variant` 取图；bootstrap/main 启停 worker；补 UT |
 | 9.3 | 批量上传：`POST /api/photos/batch`（逐文件结果）+ 前端多选、预检、自动分批、处理中轮询；补 UT | ✅ 已完成 | 新增批量上传接口（逐文件成功/失败结果）；前端支持 `multiple` 多选、格式/50MB 预检、按 80MB/20 个自动分批、上传状态提示、转换中占位与 3 秒轮询、WebP 预览展示；补 UT |
 | 9.4 | 删除能力：单个/批量删除接口 + 前端勾选确认 + R2 全对象清理 + 转换竞态处理；补 UT | ✅ 已完成 | `PhotoService.delete_photos` 锁内移除元数据并保存、锁外清理原图与派生对象（失败记 warning，保存失败回滚内存）；新增 `DELETE /api/photos/{id}` 与 `POST /api/photos/batch-delete`；前端勾选/全选、单张与批量删除确认；转换 worker 写回前检查照片存在性并在删除竞态时清理产物；补 UT |
-| 9.5 | 批量下载：流式 ZIP 接口（格式选择与回退、文件名去重）+ 前端勾选与格式选择；补测试 | ⏳ 待办 | - |
+| 9.5 | 批量下载：流式 ZIP 接口（格式选择与回退、文件名去重）+ 前端勾选与格式选择；补测试 | ✅ 已完成 | 新增 `photo_archive.py`（ZIP 内文件名按格式转换并去重、webp/jpeg 缺失时回退原图、标准库 `zipfile` 写不可 seek 流）+ `POST /api/photos/download`；前端批量下载栏统一格式选择（原图/WebP/标准 JPEG）并下载 ZIP；补 UT |
 | 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ⏳ 待办 | - |
 
 ---
