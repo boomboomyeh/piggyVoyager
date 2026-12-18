@@ -1,16 +1,20 @@
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
 from app.config import Settings
 from app.domain.album import Album
-from app.domain.image_format import ImageTooLargeError, UnsupportedImageFormatError
+from app.domain.image_format import (
+    ImageFormat,
+    ImageTooLargeError,
+    UnsupportedImageFormatError,
+)
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
-from app.service.photo_service import PhotoService
+from app.service.photo_service import PhotoService, UploadConfirmationError
 from tests.helpers import FakeR2Client, collect_stream, make_image_bytes, make_settings
 
 _MISSING_ID = UUID("12345678-1234-5678-1234-567812345678")
@@ -152,3 +156,80 @@ def test_delete_photos_removes_all_variants_and_index() -> None:
     assert photo.r2_key + ".webp" not in client.objects
     assert photo.r2_key + ".webp" in client.deleted
     assert service.get(photo.id) is None
+
+
+def test_presign_uploads_returns_urls_and_errors() -> None:
+    service, _ = _service()
+    max_bytes = 50 * 1024 * 1024
+    uploads, errors = asyncio.run(
+        service.presign_uploads(
+            [
+                (0, "IMG_001.CR2", 1024),
+                (1, "bad.gif", 10),
+                (2, "big.jpg", max_bytes + 1),
+            ]
+        )
+    )
+    assert len(uploads) == 1
+    upload = uploads[0]
+    assert upload.index == 0
+    assert upload.key.startswith("photos/")
+    assert upload.key.endswith(f"{upload.photo_id}.cr2")
+    assert upload.headers == {"Content-Type": "image/x-canon-cr2"}
+    assert "X-Amz-Expires=3600" in upload.upload_url
+    assert [(error.index, error.code) for error in errors] == [
+        (1, "validation_error"),
+        (2, "payload_too_large"),
+    ]
+
+
+def test_confirm_upload_registers_valid_object() -> None:
+    scheduled: list[UUID] = []
+    service, client = _service(scheduler=scheduled.append)
+    image = make_image_bytes()
+    uploads, _ = asyncio.run(service.presign_uploads([(0, "IMG.jpg", len(image))]))
+    upload = uploads[0]
+    client.objects[upload.key] = (image, "image/jpeg")
+
+    photo = asyncio.run(service.confirm_upload(upload.photo_id, upload.key, "IMG.jpg"))
+
+    assert photo.id == upload.photo_id
+    assert photo.source_format is ImageFormat.JPEG
+    assert photo.processing_status == "pending"
+    assert service.get(photo.id) == photo
+    assert scheduled == [photo.id]
+
+
+def test_confirm_upload_rejects_mismatched_magic_and_deletes_object() -> None:
+    service, client = _service()
+    uploads, _ = asyncio.run(service.presign_uploads([(0, "IMG.jpg", 4)]))
+    upload = uploads[0]
+    client.objects[upload.key] = (b"nope", "image/jpeg")
+
+    with pytest.raises(UploadConfirmationError):
+        asyncio.run(service.confirm_upload(upload.photo_id, upload.key, "IMG.jpg"))
+    assert upload.key in client.deleted
+    assert service.get(upload.photo_id) is None
+
+
+def test_confirm_upload_rejects_oversized_actual_object() -> None:
+    service, client = _service(make_settings(max_upload_bytes=4))
+    uploads, _ = asyncio.run(service.presign_uploads([(0, "IMG.jpg", 4)]))
+    upload = uploads[0]
+    image = make_image_bytes()
+    client.objects[upload.key] = (image, "image/jpeg")
+
+    with pytest.raises(ImageTooLargeError):
+        asyncio.run(service.confirm_upload(upload.photo_id, upload.key, "IMG.jpg"))
+    assert upload.key in client.deleted
+
+
+def test_confirm_upload_rejects_bad_key_and_missing_object() -> None:
+    service, _ = _service()
+    uploads, _ = asyncio.run(service.presign_uploads([(0, "IMG.jpg", 4)]))
+    upload = uploads[0]
+
+    with pytest.raises(UploadConfirmationError):
+        asyncio.run(service.confirm_upload(uuid4(), upload.key, "IMG.jpg"))
+    with pytest.raises(UploadConfirmationError):
+        asyncio.run(service.confirm_upload(upload.photo_id, upload.key, "IMG.jpg"))

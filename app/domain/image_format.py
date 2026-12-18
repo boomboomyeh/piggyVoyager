@@ -45,6 +45,25 @@ class ImageFormat(StrEnum):
         return _CONTENT_TYPES[self.value]
 
 
+_EXTENSION_FORMATS = {
+    "jpg": ImageFormat.JPEG,
+    "jpeg": ImageFormat.JPEG,
+    "png": ImageFormat.PNG,
+    "webp": ImageFormat.WEBP,
+    "cr2": ImageFormat.CR2,
+    "heic": ImageFormat.HEIF,
+    "heif": ImageFormat.HEIF,
+}
+
+
+def format_from_filename(filename: str) -> ImageFormat | None:
+    """Return the allowed image format implied by a filename extension."""
+    if "." not in filename:
+        return None
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return _EXTENSION_FORMATS.get(extension)
+
+
 def detect_image_format(content: bytes) -> ImageFormat | None:
     """Detect the image format from its magic bytes, or return None if unsupported."""
     if content.startswith(b"\xff\xd8\xff"):

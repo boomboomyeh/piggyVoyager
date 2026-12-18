@@ -5,6 +5,7 @@ from app.domain.image_format import (
     ImageTooLargeError,
     UnsupportedImageFormatError,
     detect_image_format,
+    format_from_filename,
     validate_upload,
 )
 from tests.helpers import make_image_bytes
@@ -46,3 +47,11 @@ def test_format_extension_and_content_type() -> None:
     assert ImageFormat.JPEG.extension == "jpg"
     assert ImageFormat.HEIF.extension == "heic"
     assert ImageFormat.CR2.content_type == "image/x-canon-cr2"
+
+
+def test_format_from_filename() -> None:
+    assert format_from_filename("IMG_001.CR2") is ImageFormat.CR2
+    assert format_from_filename("photo.jpeg") is ImageFormat.JPEG
+    assert format_from_filename("photo.HEIC") is ImageFormat.HEIF
+    assert format_from_filename("photo.gif") is None
+    assert format_from_filename("noext") is None

@@ -225,3 +225,47 @@ def test_batch_download_unknown_ids_returns_404(client: TestClient) -> None:
         json={"ids": ["12345678-1234-5678-1234-567812345678"], "format": "original"},
     )
     assert resp.status_code == 404
+
+
+def test_presign_endpoint_returns_targets_and_errors(client: TestClient) -> None:
+    _login(client)
+    resp = client.post(
+        "/api/photos/presign",
+        json={
+            "files": [
+                {"index": 0, "filename": "a.jpg", "size": 123},
+                {"index": 1, "filename": "bad.gif", "size": 5},
+            ]
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert len(data["items"]) == 1
+    item = data["items"][0]
+    assert item["index"] == 0
+    assert item["key"].endswith(".jpg")
+    assert item["headers"] == {"Content-Type": "image/jpeg"}
+    assert len(data["errors"]) == 1
+    assert data["errors"][0]["code"] == "validation_error"
+
+
+def test_confirm_endpoint_reports_missing_object(client: TestClient) -> None:
+    _login(client)
+    photo_id = "12345678-1234-5678-1234-567812345678"
+    resp = client.post(
+        "/api/photos/confirm",
+        json={
+            "items": [
+                {
+                    "photo_id": photo_id,
+                    "key": f"photos/2024/08/{photo_id}.jpg",
+                    "filename": "a.jpg",
+                }
+            ]
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()["data"]
+    assert data["photos"] == []
+    assert len(data["errors"]) == 1
+    assert data["errors"][0]["code"] == "validation_error"
