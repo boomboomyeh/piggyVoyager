@@ -19,9 +19,15 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 
 **M9 相册功能优化范围**：
 - 上传限制：仅允许 `jpg/jpeg/png/webp/cr2/heif(heic)`，单文件最大 50MB，后端按文件头魔数校验
-- 异步格式转换：保留原图；所有照片异步生成 WebP 预览（长边 ≤ 2560）供前端展示；CR2 额外生成全尺寸 JPEG 标准图
-- 批量上传（前端多选 + 自动分批）、单个/批量删除、批量下载 ZIP（用户选择统一格式）
+- 异步格式转换：保留原图；异步生成缩略图/浏览图两级 WebP 预览；CR2 额外生成全尺寸 JPEG 标准图
+- 批量上传（前端多选 + 自动分批）、单个/批量删除、批量下载 ZIP
 - 元数据仍存 R2 `index.json`，不引入 D1（见第 6 节）
+
+**M10 前端体验与传输链路优化**：
+- 前端展示只加载 WebP：网格使用缩略图（`thumb_url`，长边 ≤480），点击放大加载浏览图（`display_url`，长边 ≤2048）；旧照片不回填 WebP，无 WebP 时显示占位不加载原图
+- 上传/下载直连 R2：后端只负责鉴权与签名（presigned PUT/GET URL），文件字节不经过 Container
+- 下载支持多格式勾选（原图 / WebP 预览 / 标准 JPEG，默认原图），每张照片按所选格式各出一份（同图同 key 去重、无对应版本回退原图），前端基于 presigned GET 抓取后在浏览器生成 ZIP
+- 列表支持按原始格式筛选（`format` 参数，基于 `Photo.source_format`）
 
 **暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
 
@@ -48,9 +54,9 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 | 认证 | **共享口令 + 签名 Cookie（itsdangerous）** | 无状态会话，契合容器 |
 | 会话有效期 | **默认 7 天，可通过 `SESSION_MAX_AGE_SECONDS` 配置** | Cookie `Max-Age` 与服务端签名校验同时生效 |
 | 部署 | **Cloudflare Workers + Containers，双环境（production/test）** | 边缘接入，容器承载 FastAPI，自定义域名分环境 |
-| 取图 | **后端鉴权后从 R2 分块流式回传** | 不暴露 R2 公网地址，保持私密并控制内存占用 |
-| 图片转换 | **Pillow + rawpy（LibRaw）+ pillow-heif** | WebP/JPEG 编码、佳能 CR2 解码、HEIC/HEIF 解码 |
-| 批量下载 | **标准库 `zipfile` 写入不可 seek 流** | 流式生成 ZIP，不引入额外依赖、不整包缓存在内存 |
+| 取图/上传/下载 | **R2 Presigned URL 直连**（后端签名，文件不经过容器） | 使用前端带宽与 R2 边缘网络；桶保持私有，CORS 限定 prod/test 域名；兼容保留后端流式 `/content` 与 ZIP 接口 |
+| 图片转换 | **Pillow + rawpy（LibRaw）+ pillow-heif** | 缩略/浏览两级 WebP、CR2 JPEG、HEIC 解码 |
+| 下载格式 | **多格式勾选、前端组 ZIP** | 后端只返回 presigned GET URL 列表，前端 `static/zip.js` 生成 store 模式 ZIP |
 | 异步任务 | **容器内单 worker 队列 + 启动恢复** | 单实例约束下无需外部队列；CPU 密集工作在 `asyncio.to_thread` 中执行 |
 
 ---
@@ -101,12 +107,16 @@ Cloudflare R2（照片二进制 + index.json 元数据索引）
 
 ```
 登录：浏览器 → POST /api/login → AuthService → CookieAuth 校验口令/签发签名 Cookie
-上传：浏览器 → POST /api/photos（或 /api/photos/batch）→ PhotoService → 校验并写原图到 R2 → 锁内更新 Album 并 PUT index.json（失败则回滚内存并删除照片对象）→ 入队异步转换
-转换：ConversionService 队列 → 单 worker → Pillow/rawpy/pillow-heif（to_thread）→ 写 WebP（及 CR2 的 JPEG）→ 锁内更新 Photo 状态与派生 key 并 PUT index.json
-列表：浏览器 → GET /api/photos → AlbumService → 内存 Album 搜索/排序 → 切片返回
-取图：浏览器 → GET /api/photos/{id}/content?variant=webp|original|jpeg → PhotoService → R2 get_object → 分块 StreamingResponse
+直传准备：浏览器 → POST /api/photos/presign → PhotoService 校验扩展名/大小 → 生成 photo_id、R2 key 与 presigned PUT URL（签名 Content-Type）
+直传：浏览器 → PUT presigned URL 直接上传原图到 R2（不经过容器）
+确认：浏览器 → POST /api/photos/confirm → PhotoService HEAD 校验大小 + 读取文件头魔数校验格式（不合格删除对象）→ 锁内写入 Album 并 PUT index.json → 入队异步转换
+（兼容保留：POST /api/photos 与 /api/photos/batch 经容器接收上传）
+转换：ConversionService 队列 → 单 worker → Pillow/rawpy/pillow-heif（to_thread）→ 写缩略图/浏览图 WebP（及 CR2 的 JPEG）→ 锁内更新 Photo 状态与派生 key 并 PUT index.json
+列表：浏览器 → GET /api/photos（可带 keyword/location/start/end/format）→ AlbumService → 内存搜索/排序/切片 → PhotoService 附加 thumb_url/display_url 的 presigned GET URL
+展示：浏览器 `<img>` 直接加载 thumb_url（网格）或 display_url（灯箱）← R2 边缘网络；旧/无 WebP 照片显示占位
+兼容取图：浏览器 → GET /api/photos/{id}/content?variant=original|thumb|webp|jpeg → PhotoService → R2 get_object → 分块 StreamingResponse
 删除：浏览器 → DELETE /api/photos/{id} 或 POST /api/photos/batch-delete → 锁内移除元数据并保存索引 → 清理 R2 原图与派生对象
-下载：浏览器 → POST /api/photos/download → PhotoService → 逐文件读取 R2 → 标准库 zipfile 流式 ZIP 响应
+下载：浏览器 → POST /api/photos/download-links（多格式）→ 返回 presigned GET URL 列表 → 浏览器直连 R2 抓取并在前端生成 ZIP（兼容保留：POST /api/photos/download 后端流式 ZIP）
 ```
 
 ---
@@ -129,7 +139,7 @@ piggyVoyager/
 │   │   ├── deps.py                      # 从 app.state 获取服务 + 会话认证依赖
 │   │   ├── errors.py                    # 统一错误响应封装
 │   │   ├── routes_auth.py               # 登录/登出/会话
-│   │   └── routes_photo.py              # 列表/搜索/上传/元数据/取图
+│   │   └── routes_photo.py              # 列表/搜索/上传/presign/confirm/删除/下载/取图
 │   ├── service/
 │   │   ├── __init__.py                  # 包标识
 │   │   ├── protocols/
@@ -137,8 +147,8 @@ piggyVoyager/
 │   │   │   ├── metadata_repository.py   # MetadataRepositoryProtocol
 │   │   │   ├── image_converter.py       # ImageConverterProtocol（格式识别/图像转换）
 │   │   │   └── auth.py                  # AuthProtocol
-│   │   ├── photo_service.py             # 上传/校验/元数据/取图/删除/批量下载编排
-│   │   ├── photo_archive.py             # 批量下载条目规划与流式 ZIP 生成
+│   │   ├── photo_service.py             # 上传/presign/confirm/校验/元数据/取图/删除/下载链接/展示 URL
+│   │   ├── photo_archive.py             # 多格式下载条目规划（回退/去重）与流式 ZIP 生成
 │   │   ├── conversion_service.py        # 异步转换队列、worker 与启动恢复
 │   │   ├── album_service.py             # 列表/搜索（含分页切片）
 │   │   └── auth_service.py              # 登录/校验
@@ -149,12 +159,12 @@ piggyVoyager/
 │   │   ├── datetime_types.py            # AwareDatetime（强制带时区）
 │   │   └── image_format.py              # 格式魔数识别、上传校验与错误类型
 │   └── infrastructure/
-│       ├── r2_client.py                 # R2 S3 客户端封装（get / get_stream / put / delete）
+│       ├── r2_client.py                 # R2 S3 客户端封装（get / get_stream / put / delete / head / get_prefix / presign）
 │       ├── r2_photo_storage.py          # PhotoStorageProtocol 实现
 │       ├── r2_metadata_repository.py    # MetadataRepositoryProtocol 实现
 │       ├── cookie_auth.py               # AuthProtocol 实现
 │       └── pillow_image_converter.py    # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
-├── static/                              # index.html / app.js / style.css
+├── static/                              # index.html / app.js / zip.js / style.css
 ├── tests/                               # 单元测试
 ├── docs/
 │   ├── design.md                        # 本文档
@@ -237,6 +247,7 @@ piggyVoyager/
 | `keyword` | 大小写不敏感子串匹配 `filename` / `caption` / 任一 `tag` |
 | `location` | 大小写不敏感子串匹配 `location` |
 | `start` / `end` | `taken_at` 闭区间 `[start, end]`；`taken_at` 为空的照片不命中；必须带时区，naive 时间返回 422 |
+| `source_format` | 原始上传格式精确匹配（API 参数名 `format`：`jpeg/png/webp/cr2/heif`）；旧照片为 `None` 不命中格式筛选 |
 
 搜索逻辑在领域层 `Album` 中实现，不涉及 IO。
 
@@ -244,9 +255,12 @@ piggyVoyager/
 
 ## 7. 照片存储设计
 
-- 照片二进制存 R2，key 方案：`photos/{YYYY}/{MM}/{id}.{ext}`（`YYYY`/`MM` 取 `taken_at`，缺失时取上传时的 UTC 时间；`ext` 取自原始文件名后缀，缺失则 `.jpg`）
-- `Content-Type` 写入 R2 对象元数据，取图时透传
-- **取图**：后端鉴权通过后，`R2Client.get_stream()` 按 64KB 分块异步读取 R2 对象，`StreamingResponse` 流式回传，不暴露公开 R2 URL；流结束/中断时在生成器 `finally` 中释放 S3 客户端连接
+- 照片二进制存 R2，原图 key：`photos/{YYYY}/{MM}/{id}.{ext}`（`YYYY`/`MM` 取 `taken_at`，缺失时取上传时的 UTC 时间；`ext` 由魔数检测的格式决定：`jpg/png/webp/cr2/heic`）
+- 派生对象 key：缩略图 `photos/{YYYY}/{MM}/{id}.thumb.webp`、浏览图 `photos/{YYYY}/{MM}/{id}.webp`、CR2 标准图 `photos/{YYYY}/{MM}/{id}.jpg`
+- `Content-Type` 写入 R2 对象元数据；浏览器直连使用 presigned GET/PUT URL（默认有效期 3600 秒，`Settings.presigned_url_expires_seconds`），R2 桶保持私有，两个桶配置 CORS 允许 prod/test 域名（及本地 dev localhost）与 `GET/HEAD/PUT` + `Content-Type/Range`
+- **前端展示**：网格 `<img>` 直接加载 `thumb_url`（presigned GET），点击打开灯箱加载 `display_url`；不经过容器
+- **直传**：`POST /api/photos/presign` 返回按扩展名确定 `Content-Type` 的 presigned PUT URL；前端 PUT 后调用 `/api/photos/confirm`，后端 `HEAD` 校验大小、`Range` 读文件头校验魔数，不合格删除对象
+- **兼容取图**：`GET /api/photos/{id}/content` 仍经后端 `R2Client.get_stream()` 64KB 分块 `StreamingResponse`，支持 `variant=original|thumb|webp|jpeg`
 - **元数据索引读取**：仍使用一次性的 `R2Client.get()` 全量读入
 
 ### 7.1 上传校验
@@ -258,15 +272,16 @@ piggyVoyager/
 
 ### 7.2 异步转换管线
 
-- **对象 key**：原图保留现有 `photos/{YYYY}/{MM}/{id}.{ext}`；WebP 预览 `photos/{YYYY}/{MM}/{id}.webp`；CR2 标准 JPEG `photos/{YYYY}/{MM}/{id}.jpg`
+- **对象 key**：原图保留现有 `photos/{YYYY}/{MM}/{id}.{ext}`；缩略图 `photos/{YYYY}/{MM}/{id}.thumb.webp`；浏览图 `photos/{YYYY}/{MM}/{id}.webp`；CR2 标准 JPEG `photos/{YYYY}/{MM}/{id}.jpg`
 - **产物规格**：
-  - WebP 预览：所有格式都生成；长边超过 `webp_max_edge`（默认 2560）等比缩小；`webp_quality` 默认 82
+  - 缩略图 WebP（网格）：所有格式都生成；长边超过 `thumb_max_edge`（默认 480）等比缩小；`thumb_quality` 默认 75
+  - 浏览图 WebP（点击放大）：所有格式都生成；长边超过 `webp_max_edge`（默认 2048）等比缩小；`webp_quality` 默认 82
   - CR2 标准 JPEG：全尺寸，`jpeg_quality` 默认 92；HEIF/JPEG/PNG/WebP 不生成 `jpeg_key`
   - 解码时按 EXIF 方向校正（`ImageOps.exif_transpose`）；CR2 使用 `rawpy` + LibRaw 解码（相机白平衡），HEIF 通过 `pillow-heif` 注册 opener 后用 Pillow 解码
 - **任务流**：上传先写原图并写入 `processing_status="pending"` 元数据，然后入队；后台单 worker 处理，状态 `pending → processing → ready/failed`；CPU 密集转换通过 `asyncio.to_thread` 执行，保证事件循环可响应
 - **启动恢复**：容器启动加载索引后，把 `pending` / `processing` 状态的旧照片重新入队（照片原图仍在 R2，可重算）
 - **失败处理**：转换异常时状态置为 `failed` 并记录 `processing_error`（截断保存），不删除原图，前端可展示失败状态
-- **向后兼容**：已有照片没有 `webp_key`/`jpeg_key`，缺省 `processing_status="ready"`；不自动重处理，前端回退原图
+- **向后兼容**：已有旧照片没有 `thumb_key`/`webp_key`/`jpeg_key`/`source_format`，缺省 `processing_status="ready"`；**不回填 WebP**，前端显示占位不加载原图（仍可勾选下载/删除）
 
 ---
 
@@ -297,14 +312,17 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`start`（ISO8601 datetime）、`end`（ISO8601 datetime）、`limit`（默认 100）、`offset`（默认 0）；按 `taken_at` 升序返回列表（`{"data": [...]}`） |
-| GET | `/api/photos/{id}` | 是 | 单条元数据；不存在返回 404 |
-| GET | `/api/photos/{id}/content` | 是 | 照片二进制流式返回并透传 `Content-Type`；查询参数 `variant=original`（默认）\| `webp` \| `jpeg`；对应版本不存在返回 404 |
-| POST | `/api/photos` | 是 | 单文件上传，`multipart/form-data`：`file`（必填）；`taken_at`（可选 ISO8601 带时区 datetime）；`location`（可选）；`tags`（可选，逗号分隔字符串）；`caption`（可选，默认空字符串）；格式/大小校验失败返回 422/413；成功返回 201 + `{"data": Photo}`（初始 `processing_status="pending"`） |
-| POST | `/api/photos/batch` | 是 | 批量上传，`multipart/form-data`：`files`（多个文件，必填）；其余元数据字段同单文件上传，应用于本批全部文件；返回 201 + `{"data": {"photos": [Photo, ...], "errors": [{"filename", "code", "message"}, ...]}}`（逐文件结果，部分成功不整体回滚） |
+| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `taken_at` 升序返回，每项附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
+| GET | `/api/photos/{id}` | 是 | 单条元数据（含 `thumb_url`/`display_url`）；不存在返回 404 |
+| GET | `/api/photos/{id}/content` | 是 | 兼容取图：二进制流式返回并透传 `Content-Type`；`variant=original`（默认）\| `thumb` \| `webp` \| `jpeg`；对应版本不存在返回 404 |
+| POST | `/api/photos/presign` | 是 | 直传准备：JSON `{"files": [{"index", "filename", "size"}, ...]}`；校验扩展名/大小，返回 `{"data": {"items": [{"index", "filename", "photo_id", "key", "upload_url", "headers", "expires_in"}], "errors": [{"index", "filename", "code", "message"}]}}`；`upload_url` 为绑定 `Content-Type` 的 presigned PUT URL |
+| POST | `/api/photos/confirm` | 是 | 直传确认：JSON `{"items": [{"photo_id", "key", "filename"}], "taken_at"?, "location"?, "tags"?, "caption"?}`；逐项校验 key 归属、HEAD 大小、文件头魔数，非法对象删除；返回 201 `{"data": {"photos": [...], "errors": [...]}}` |
+| POST | `/api/photos` | 是 | 兼容保留的单文件上传（经容器），字段同前；返回 201 + Photo（`processing_status="pending"`） |
+| POST | `/api/photos/batch` | 是 | 兼容保留的批量上传（经容器）；返回 201 + `{"data": {"photos": [...], "errors": [...]}}` |
 | DELETE | `/api/photos/{id}` | 是 | 删除单张照片：移除元数据并清理 R2 原图及所有派生对象；不存在返回 404；返回 `{"data": {"deleted": true}}` |
 | POST | `/api/photos/batch-delete` | 是 | 批量删除，JSON `{"ids": ["uuid", ...]}`；返回 `{"data": {"deleted": ["uuid", ...], "missing": ["uuid", ...]}}` |
-| POST | `/api/photos/download` | 是 | 批量下载 ZIP，JSON `{"ids": ["uuid", ...], "format": "original" \| "webp" \| "jpeg"}`；流式返回 `application/zip`；`jpeg` 对无标准图的照片回退原图，`webp` 未生成时回退原图；ZIP 内文件名按格式调整后缀并去重；无有效照片返回 404 |
+| POST | `/api/photos/download-links` | 是 | 直连下载链接：JSON `{"ids": ["uuid", ...], "formats": ["original" \| "webp" \| "jpeg"]}`（默认 `["original"]`，可多选）；每张照片按所选格式生成条目，同图同 key 去重，非 CR2 的 `jpeg` 或缺失的 `webp` 回退原图；返回 `{"data": {"files": [{"filename", "url"}]}}`（presigned GET URL）；无有效照片返回 404 |
+| POST | `/api/photos/download` | 是 | 兼容保留的后端流式 ZIP 接口：JSON `{"ids": [...], "format": "original" \| "webp" \| "jpeg"}`，返回 `application/zip` |
 
 ### 9.3 响应与错误格式
 

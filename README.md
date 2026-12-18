@@ -20,7 +20,8 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 - **架构**：DDD 四层架构 + Protocol + Composition Root 依赖注入
 - **前端**：静态 HTML + 原生 JS（无框架 / 无构建链）
 - **存储**：Cloudflare R2（照片二进制 + `index.json` 元数据索引）
-- **图片处理**：Pillow + rawpy（佳能 CR2）+ pillow-heif（HEIC），异步生成 WebP 预览与 CR2 标准 JPEG
+- **图片处理**：Pillow + rawpy（佳能 CR2）+ pillow-heif（HEIC），异步生成缩略图/浏览图两级 WebP 与 CR2 标准 JPEG
+- **传输**：R2 Presigned URL 直连（后端只签名，图片/上传/下载不经过容器），浏览器端生成 ZIP
 - **部署**：Cloudflare Workers + Cloudflare Containers（production / test 双环境，自定义域名）
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
@@ -32,9 +33,9 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 - 🔒 **私密访问**：共享口令 + 签名 Cookie，完全私有
 - 🌍 **全球访问**：部署在 Cloudflare 边缘网络，出国旅行也能低延迟访问
 - 📦 **照片持久化存储**：照片保存在 Cloudflare R2，取图经后端鉴权后流式回传
-- 🖼️ **多格式上传与自动转换**：支持 `jpg/jpeg/png/webp/cr2/heif`（单文件 ≤ 50MB）；异步生成 WebP 预览供前端展示，CR2 额外转换为全尺寸 JPEG
-- ☑️ **批量上传 / 下载 / 删除**：多选上传自动分批、勾选下载流式 ZIP（可选原图 / WebP / 标准 JPEG）、单张与批量删除
-- 🔍 **简单搜索**：当前前端支持按关键词搜索（后端查询接口预留 `location` / `start` / `end` 过滤参数，前端地点/时间筛选待后续迭代）
+- 🖼️ **多格式上传与自动转换**：支持 `jpg/jpeg/png/webp/cr2/heif`（单文件 ≤ 50MB）；前端只加载 WebP（网格缩略图 + 点击灯箱浏览图），CR2 额外转换为全尺寸 JPEG；旧照片无 WebP 时显示占位
+- ☑️ **批量上传 / 下载 / 删除**：多选自动分批直传 R2；多格式勾选（原图 / WebP / 标准 JPEG）下载，由浏览器生成 ZIP；单张与批量删除
+- 🔍 **搜索与筛选**：按关键词搜索 + 按原始格式（JPEG/PNG/WebP/CR2/HEIF）筛选（后端查询接口亦支持 `location` / `start` / `end`，前端地点/时间筛选待后续迭代）
 - 🧸 **温馨可爱的前端**：温暖治愈的视觉风格
 
 > 访问地址：生产 https://piggyvoyager.app ｜ 测试 https://test.piggyvoyager.app
@@ -69,7 +70,7 @@ app/
   service/            # 应用层：用例编排 + protocols/ 能力协议
   domain/             # 领域层：Photo、Album（聚合根）、SearchQuery
   infrastructure/     # 基础设施层：R2 客户端/存储/仓库、Cookie 认证
-static/               # 前端静态资源（HTML / JS / CSS）
+static/               # 前端静态资源（HTML / JS / CSS，zip.js 浏览器端 ZIP 生成）
 src/                  # Cloudflare Worker 入口（代理到 Container）
 tests/                # 单元测试
 docs/
@@ -120,4 +121,4 @@ pytest
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8 已在测试环境验证；M9 相册功能优化已完成，待部署测试环境验证）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9 已在测试环境部署；M10 前端直连与两级 WebP 已完成，待部署测试环境验证）
