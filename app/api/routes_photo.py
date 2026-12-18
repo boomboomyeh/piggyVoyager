@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_album_service, get_current_session, get_photo_service
 from app.domain.search_query import SearchQuery
@@ -43,12 +43,12 @@ async def get_photo(
 async def get_photo_content(
     photo_id: UUID,
     photos: Annotated[PhotoService, Depends(get_photo_service)],
-) -> Response:
+) -> StreamingResponse:
     result = await photos.get_content(photo_id)
     if result is None:
         raise HTTPException(status_code=404, detail="照片不存在")
-    content, content_type = result
-    return Response(content=content, media_type=content_type)
+    chunks, content_type = result
+    return StreamingResponse(chunks, media_type=content_type)
 
 
 @router.post("", status_code=201)

@@ -8,8 +8,8 @@ from fastapi.staticfiles import StaticFiles
 from app.api.errors import register_error_handlers
 from app.api.routes_auth import router as auth_router
 from app.api.routes_photo import router as photo_router
+from app.bootstrap import bootstrap
 from app.config import Settings
-from app.service import bootstrap
 
 _STATIC_DIR = Path(__file__).parent / "static"
 

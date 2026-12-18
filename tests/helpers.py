@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+
 from app.infrastructure.r2_client import R2Client
 
 
@@ -14,3 +16,18 @@ class FakeR2Client(R2Client):
 
     async def get(self, key: str) -> tuple[bytes, str] | None:
         return self.objects.get(key)
+
+    async def get_stream(self, key: str) -> tuple[AsyncIterator[bytes], str] | None:
+        result = self.objects.get(key)
+        if result is None:
+            return None
+        content, content_type = result
+
+        async def _chunks() -> AsyncIterator[bytes]:
+            yield content
+
+        return _chunks(), content_type
+
+
+async def collect_stream(stream: AsyncIterator[bytes]) -> bytes:
+    return b"".join([chunk async for chunk in stream])

@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from typing import Any
 
 import aioboto3
@@ -6,6 +7,7 @@ from botocore.exceptions import ClientError
 from app.config import Settings
 
 _MISSING_KEY_CODES = {"NoSuchKey", "NotFound", "404"}
+_READ_CHUNK_SIZE = 64 * 1024
 
 
 class R2Client:
@@ -29,12 +31,38 @@ class R2Client:
             try:
                 response = await s3.get_object(Bucket=self._settings.r2_bucket_name, Key=key)
             except ClientError as exc:
-                if exc.response["Error"]["Code"] in _MISSING_KEY_CODES:
+                if _is_missing_key(exc):
                     return None
                 raise
             content = await response["Body"].read()
             content_type = response.get("ContentType", "application/octet-stream")
             return content, content_type
+
+    async def get_stream(self, key: str) -> tuple[AsyncIterator[bytes], str] | None:
+        s3_context = self._client()
+        s3 = await s3_context.__aenter__()
+        try:
+            response = await s3.get_object(Bucket=self._settings.r2_bucket_name, Key=key)
+        except ClientError as exc:
+            await s3_context.__aexit__(None, None, None)
+            if _is_missing_key(exc):
+                return None
+            raise
+        except BaseException:
+            await s3_context.__aexit__(None, None, None)
+            raise
+
+        body = response["Body"]
+        content_type: str = response.get("ContentType", "application/octet-stream")
+
+        async def _chunks() -> AsyncIterator[bytes]:
+            try:
+                while chunk := await body.read(_READ_CHUNK_SIZE):
+                    yield chunk
+            finally:
+                await s3_context.__aexit__(None, None, None)
+
+        return _chunks(), content_type
 
     def _client(self) -> Any:
         return self._session.client(
@@ -44,3 +72,7 @@ class R2Client:
             aws_secret_access_key=self._settings.r2_secret_access_key,
             region_name="auto",
         )
+
+
+def _is_missing_key(exc: ClientError) -> bool:
+    return exc.response["Error"]["Code"] in _MISSING_KEY_CODES

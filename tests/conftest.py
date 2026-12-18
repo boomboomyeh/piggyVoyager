@@ -42,5 +42,5 @@ def client() -> TestClient:
         album, R2PhotoStorage(r2), R2MetadataRepository(r2, "index.json"), lock
     )
     app.state.album_service = AlbumService(album)
-    app.state.auth_service = AuthService(CookieAuth(AUTH_PASSWORD, "session-secret"))
+    app.state.auth_service = AuthService(CookieAuth(AUTH_PASSWORD, "session-secret", 3600))
     return TestClient(app)

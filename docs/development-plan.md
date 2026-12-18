@@ -1,0 +1,91 @@
+# PiggyVoyager 开发计划与进度
+
+> 本文档维护项目的开发里程碑、任务勾选、执行情况与待办事项。
+> 项目设计与架构见 `docs/design.md`；部署与运维见 `docs/deploy.md`；架构与协作准则见 `.claude/CLAUDE.md`。
+>
+> **维护约定**：每次提交对应一个开发步骤，提交后同步更新本文件的任务勾选、执行情况列与 README 中的进度指针。
+
+---
+
+## 当前状态（2026-12-18）
+
+- 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
+- 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
+- 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
+- 当前开发分支：`feat/observability`（基于 `develop`）
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 51 passed）
+
+---
+
+## 里程碑总览
+
+| 阶段 | 内容 | 状态 | 说明 |
+|------|------|------|------|
+| M1 | 项目骨架：目录结构、配置、领域模型、Protocol | ✅ 已完成 | 2026-09-24 |
+| M2 | 基础设施：R2 照片存储、R2 元数据仓库、Cookie 认证 | ✅ 已完成 | 2026-09-29 |
+| M3 | 应用层：Photo/Album/Auth Service + 组合根 | ✅ 已完成 | 2026-09-29 |
+| M4 | 接口层 + 静态前端：登录/上传/浏览/搜索 | ✅ 已完成 | 2026-09-29 |
+| M5 | 首次上线：Dockerfile + Cloudflare Workers/Containers | ✅ 已完成 | 2026-09-29 首次部署，2026-12-18 修复线上登录 500 |
+| M6 | 双环境与 CI/CD：production/test、自定义域名、GitHub Actions、分支保护 | ✅ 已完成 | 2026-12-18 |
+| M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | 🔄 进行中 | 分支 `feat/observability` |
+
+---
+
+## M1–M6 完成记录（摘要）
+
+- [x] M1–M4 MVP 应用（上传、浏览、关键词搜索、私密登录）
+- [x] 线上登录 500 修复：`bootstrap()` 注入 `app.state.settings`
+- [x] 双环境拆分：`wrangler.jsonc` 的 `env.production` / `env.test`
+- [x] 自定义域名：`piggyvoyager.app` / `test.piggyvoyager.app`
+- [x] 独立 R2 桶与独立 Secret（每环境 4 个）
+- [x] GitHub Actions：`ci.yml`（PR static-check/test）、`cd-prod.yml`、`cd-test.yml`
+- [x] Ruleset：`Main Protection`（仅 merge commit）、`Develop Protection`（仅 rebase）、`CODEOWNERS`
+- [x] 清理旧顶层 Worker 及其 Container 应用
+
+---
+
+## M7 架构与文档整理（当前分支 `feat/observability`）
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 7.1 | 组合根迁移到 `app/bootstrap.py`，`app/service/__init__.py` 仅保留包标识 | ✅ 已完成 | 新增 `app/bootstrap.py`；`main.py` 改从 `app.bootstrap` 导入；测试改为 `tests/test_bootstrap.py` |
+| 7.2 | 流式取图：R2 分块读取 + `StreamingResponse` | ✅ 已完成 | `R2Client.get_stream()` 64KB 分块，生成器 `finally` 释放连接；协议/存储/服务/路由/测试同步 |
+| 7.3 | 会话过期：默认 7 天可配置 | ✅ 已完成 | `Settings.session_max_age_seconds=604800`（`SESSION_MAX_AGE_SECONDS`）；`CookieAuth.loads(max_age=...)` 与 `set_cookie(max_age=...)` 同步；补过期测试 |
+| 7.4 | 拆分并重写文档：`design.md` 只留设计；新建 `development-plan.md`；重写 `CLAUDE.md`、`deploy.md`、`README.md` | ✅ 已完成 | `design.md` 只留设计；新建 `development-plan.md`；`CLAUDE.md`/`deploy.md`/`README.md` 按实际结构重写；`.env.example` 补可选配置 |
+| 7.5 | 双环境启用 `observability.enabled`（Worker/Container 日志采集） | ✅ 已完成 | `wrangler.jsonc` 的 production/test 环境均加 `observability: { enabled: true }`；`--dry-run` 校验通过 |
+| 7.6 | `package.json` 脚本显式 `--env` 等小配置 | ✅ 已完成 | `dev` → `wrangler dev --env test`；`deploy:test`/`deploy:prod` 显式环境，移除裸 `deploy` |
+
+---
+
+## 待办与已知问题（Backlog）
+
+以下问题来自 2026-12-18 的代码/文档一致性 Review，按优先级记录，暂未在本轮处理：
+
+### 功能与契约
+- [ ] **naive/aware 时间比较导致 500**：`SearchQuery.start/end` 接受无时区时间，与带时区的 `taken_at` 比较会抛 `TypeError`；需在入口统一 UTC 或拒绝 naive 时间，并补 UT
+- [ ] **统一错误格式未覆盖所有出口**：Starlette 404/405（未知路由、静态文件未命中）与未捕获 500 仍是默认响应；需补充错误处理器与测试
+- [ ] **前端交互**：
+  - 登录失败 401 被前端统一吞为 `unauthorized`，应展示后端 `error.message`
+  - 上传/登出缺少错误提示
+  - 搜索输入框占位符仍提示「地点 / 时间」，当前前端仅支持关键词搜索（`taken_at` 上传与地点/时间筛选未做）
+  - 列表默认 `limit=100`，前端无分页，超过 100 张后无法查看
+- [ ] **上传一致性**：先写 R2 照片再保存索引；索引保存失败会留下孤立对象且内存 Album 已变更，需定义回滚/补偿策略
+- [ ] **索引版本校验**：`R2MetadataRepository.deserialize_album` 忽略 `version` 字段，需校验只接受 v1
+- [ ] **AlbumService 职责**：文档原写“列表/搜索”，实际只暴露 `search()`；列表切片在路由层，如需统一再调整
+
+### 工程与配置
+- [ ] 拆分运行依赖与开发依赖（`pytest`/`ruff`/`mypy` 目前进入生产镜像）；显式声明直接使用的 `botocore`
+- [ ] `Dockerfile` 使用非 root 用户运行（对齐全局规范）
+- [ ] CI 增加 TypeScript 类型检查（`src/index.ts` 目前无 `tsc --noEmit` 检查）
+- [ ] 本地 `.env.prod` / `.env.test` 文件头与使用说明：`app/config.py` 只读取 `.env`；`.env.test` 文件头误写 `.env.prod`
+- [ ] 补充测试：location/start/end 搜索、`taken_at` 上传、Cookie 属性、未知路由/500 错误格式、索引 version/保存失败分支
+
+---
+
+## 后续迭代方向
+
+- 元数据编辑
+- 相册分组
+- 批量导入
+- 前端地点/时间筛选、时间字段上传、分页加载
+- 回滚流程完善（release tag 规范、`workflow_dispatch inputs.ref` 使用文档化）

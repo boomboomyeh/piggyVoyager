@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import app.service as service_pkg
+import app.bootstrap as bootstrap_module
 from app.config import Settings
 from app.domain.album import Album
 from app.service.album_service import AlbumService
@@ -31,14 +31,14 @@ def _settings() -> Settings:
 
 
 def test_bootstrap_injects_settings_and_services(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service_pkg, "R2Client", lambda _settings: object())
-    monkeypatch.setattr(service_pkg, "R2PhotoStorage", lambda _client: object())
-    monkeypatch.setattr(service_pkg, "R2MetadataRepository", _FakeRepository)
-    monkeypatch.setattr(service_pkg, "CookieAuth", lambda _pw, _key: object())
+    monkeypatch.setattr(bootstrap_module, "R2Client", lambda _settings: object())
+    monkeypatch.setattr(bootstrap_module, "R2PhotoStorage", lambda _client: object())
+    monkeypatch.setattr(bootstrap_module, "R2MetadataRepository", _FakeRepository)
+    monkeypatch.setattr(bootstrap_module, "CookieAuth", lambda _pw, _key, _max_age: object())
 
     settings = _settings()
     state = SimpleNamespace()
-    asyncio.run(service_pkg.bootstrap(settings, state))
+    asyncio.run(bootstrap_module.bootstrap(settings, state))
 
     assert state.settings is settings
     assert isinstance(state.photo_service, PhotoService)
