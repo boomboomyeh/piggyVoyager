@@ -18,8 +18,9 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 
 - **后端**：Python 3.12 / FastAPI
 - **架构**：领域驱动设计（DDD）四层架构 + Protocol-Factory-Infrastructure 依赖注入
-- **存储**：Cloudflare R2（照片）；元数据数据库待定
-- **部署**：Cloudflare（Python 运行时，具体方案待定）
+- **前端**：静态 HTML + 原生 JS（由 FastAPI 托管，无框架）
+- **存储**：Cloudflare R2（照片二进制 + `index.json` 元数据索引）
+- **部署**：Cloudflare Workers + Cloudflare Containers
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 
@@ -51,22 +52,45 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 
-## 📁 目录结构（规划中）
+## 📁 目录结构
 
 ```
 app/
-  api/              # 接口层：HTTP 路由、参数校验、响应封装
-  service/          # 应用层：用例编排 + 工厂函数 + 自动发现
+  api/              # 接口层：HTTP 路由、参数校验、认证依赖、响应封装
+  service/          # 应用层：用例编排 + 工厂函数 + bootstrap 自动发现
     protocols/      # 协议定义（typing.Protocol）
-  domain/           # 领域层：聚合根、值对象、领域事件
-  infrastructure/   # 基础设施层：数据库、文件存储、外部 API
+  domain/           # 领域层：Photo、Album（聚合根）、SearchQuery
+  infrastructure/   # 基础设施层：R2 存储、元数据仓库、Cookie 认证
+static/             # 前端静态资源（HTML / JS / CSS）
+tests/              # 单元测试
+src/                # Cloudflare Worker 入口（代理到容器）
+docs/               # 设计文档与部署手册
 ```
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 
 ## 🚀 快速开始
 
-> 待项目骨架搭建完成后补充。
+### 本地开发
+
+```bash
+cp .env.example .env          # 填入 R2 凭据、AUTH_PASSWORD、SESSION_SECRET_KEY
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+### 部署到 Cloudflare
+
+完整步骤见 [docs/deploy.md](docs/deploy.md)，技术设计见 [docs/design.md](docs/design.md)。
+
+### 质量检查
+
+```bash
+ruff check .
+ruff format --check .
+mypy app main.py
+pytest
+```
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 

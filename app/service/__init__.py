@@ -21,6 +21,7 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
     album = await repository.load()
     lock = asyncio.Lock()
 
+    app_state.settings = settings
     app_state.photo_service = PhotoService(album, storage, repository, lock)
     app_state.album_service = AlbumService(album)
     app_state.auth_service = AuthService(auth)

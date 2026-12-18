@@ -3,7 +3,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-29",
   "vars": {
-    "R2_ACCOUNT_ID": "your-cloudflare-account-id",
+    "R2_ACCOUNT_ID": "8f88e417fb4809b53f611b3d1993cdf0",
     "R2_BUCKET_NAME": "piggyvoyager-photos",
     "COOKIE_SECURE": "true"
   },
