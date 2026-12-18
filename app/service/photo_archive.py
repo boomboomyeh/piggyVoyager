@@ -1,5 +1,5 @@
 import zipfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 
 from app.domain.photo import Photo
@@ -24,19 +24,34 @@ class ArchiveEntry:
 
 
 def plan_archive_entries(photos: list[Photo], archive_format: str) -> list[ArchiveEntry]:
-    """Resolve R2 keys and unique ZIP filenames for the requested download format."""
-    key_attr = _KEY_ATTRS[archive_format]
+    """Resolve R2 keys and unique ZIP filenames for one download format."""
+    return plan_download_entries(photos, [archive_format])
+
+
+def plan_download_entries(photos: list[Photo], formats: Sequence[str]) -> list[ArchiveEntry]:
+    """Plan per-photo, per-format download entries with fallback and name dedupe."""
+    selected_formats = list(dict.fromkeys(formats)) or ["original"]
+    for archive_format in selected_formats:
+        if archive_format not in _KEY_ATTRS:
+            raise ValueError(f"不支持的下载格式: {archive_format}")
+
     used_names: set[str] = set()
     entries: list[ArchiveEntry] = []
     for photo in photos:
-        key = getattr(photo, key_attr)
-        fallback = key is None
-        if fallback:
-            key = photo.r2_key
-        filename = _archive_filename(photo, archive_format, fallback)
-        unique = _unique_filename(filename, photo, used_names)
-        used_names.add(unique.lower())
-        entries.append(ArchiveEntry(filename=unique, r2_key=key))
+        seen_keys: set[str] = set()
+        for archive_format in selected_formats:
+            key_attr = _KEY_ATTRS[archive_format]
+            key = getattr(photo, key_attr)
+            fallback = key is None
+            if fallback:
+                key = photo.r2_key
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            filename = _archive_filename(photo, archive_format, fallback)
+            unique = _unique_filename(filename, photo, used_names)
+            used_names.add(unique.lower())
+            entries.append(ArchiveEntry(filename=unique, r2_key=key))
     return entries
 
 

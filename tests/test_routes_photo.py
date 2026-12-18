@@ -269,3 +269,41 @@ def test_confirm_endpoint_reports_missing_object(client: TestClient) -> None:
     assert data["photos"] == []
     assert len(data["errors"]) == 1
     assert data["errors"][0]["code"] == "validation_error"
+
+
+def test_list_photos_filters_by_source_format(client: TestClient) -> None:
+    _login(client)
+    client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes("JPEG"), "image/jpeg")},
+    )
+    client.post(
+        "/api/photos",
+        files={"file": ("b.png", make_image_bytes("PNG"), "image/png")},
+    )
+    png_only = client.get("/api/photos", params={"format": "png"}).json()["data"]
+    assert len(png_only) == 1
+    assert png_only[0]["filename"] == "b.png"
+    assert png_only[0]["source_format"] == "png"
+    assert "thumb_url" in png_only[0]
+    assert "display_url" in png_only[0]
+    assert client.get("/api/photos", params={"format": "cr2"}).json()["data"] == []
+    assert client.get("/api/photos", params={"format": "bmp"}).status_code == 422
+
+
+def test_download_links_endpoint(client: TestClient) -> None:
+    _login(client)
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes("JPEG"), "image/jpeg")},
+    )
+    photo_id = upload.json()["data"]["id"]
+    resp = client.post(
+        "/api/photos/download-links",
+        json={"ids": [photo_id], "formats": ["original", "webp", "jpeg"]},
+    )
+    assert resp.status_code == 200
+    files = resp.json()["data"]["files"]
+    assert len(files) == 1
+    assert files[0]["filename"] == "a.jpg"
+    assert files[0]["url"].startswith("https://fake-r2.example/")
