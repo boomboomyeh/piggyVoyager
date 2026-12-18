@@ -88,9 +88,11 @@ assets/               # README 插图等资源
 
 ```bash
 cp .env.example .env          # 填入 R2 凭据、AUTH_PASSWORD、SESSION_SECRET_KEY 等
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 uvicorn main:app --reload
 ```
+
+`requirements.txt` 为运行时依赖，`requirements-dev.txt` 为测试与静态检查工具。
 
 ### 部署与分支
 
@@ -115,4 +117,4 @@ pytest
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8 待办修复进行中）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8 待办修复已完成，待发布）

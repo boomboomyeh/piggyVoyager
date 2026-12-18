@@ -103,3 +103,15 @@ def test_upload_and_search_with_taken_at_location_and_range(client: TestClient) 
     ).json()["data"]
     assert len(by_range) == 1
     assert by_range[0]["location"] == "Tokyo"
+
+
+def test_list_photos_supports_limit_and_offset(client: TestClient) -> None:
+    _login(client)
+    for i in range(3):
+        client.post(
+            "/api/photos",
+            files={"file": (f"{i}.jpg", b"imgdata", "image/jpeg")},
+            data={"caption": f"photo {i}"},
+        )
+    page = client.get("/api/photos", params={"limit": 2, "offset": 1}).json()["data"]
+    assert len(page) == 2
