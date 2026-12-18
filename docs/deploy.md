@@ -1,7 +1,7 @@
 # PiggyVoyager 部署手册
 
-> 本文档记录 PiggyVoyager 上线的资源准备与部署步骤。
-> 技术背景见 `docs/design.md`，代码入口见 `wrangler.jsonc`、`src/index.ts`、`Dockerfile`。
+> 本文档记录资源准备、双环境部署、CI/CD 与回滚/排障步骤。
+> 技术设计见 `docs/design.md`，开发进度见 `docs/development-plan.md`。
 
 ---
 
@@ -9,155 +9,281 @@
 
 ```
 浏览器
-  │  HTTPS
+  │  HTTPS（自定义域名）
   ▼
 Cloudflare Worker（src/index.ts，边缘网络）
+  ├── production：piggyvoyager-production → piggyvoyager.app
+  └── test：      piggyvoyager-test       → test.piggyvoyager.app
   │  container.fetch(request) 全量代理
   ▼
-Container（PiggyVoyagerContainer，Docker 镜像）
-  │  uvicorn main:app --host 0.0.0.0 --port 8080
+Container（PiggyVoyagerContainer，Dockerfile，uvicorn main:app --port 8080）
+  │  FastAPI（托管静态前端 + /api/*）
   ▼
-FastAPI（托管静态前端 + /api/* 接口）
-  │  aioboto3（S3 兼容）
-  ▼
-Cloudflare R2（照片二进制 + index.json 元数据索引）
+Cloudflare R2（S3 兼容）
+  ├── production：piggyvoyager-photos
+  └── test：      piggyvoyager-photos-test
 ```
+
+资源配置由 `wrangler.jsonc` 的 `env.production` 与 `env.test` 定义：
+
+| 项目 | production | test |
+|------|------------|------|
+| Worker 名 | `piggyvoyager-production` | `piggyvoyager-test` |
+| 自定义域名 | `piggyvoyager.app` | `test.piggyvoyager.app` |
+| R2 桶 | `piggyvoyager-photos` | `piggyvoyager-photos-test` |
+| `workers_dev` / `preview_urls` | `false` / `false` | `false` / `false` |
+| Container | 独立应用，`max_instances: 1`，`instance_type: basic` | 独立应用，`max_instances: 1`，`instance_type: basic` |
+| `observability.enabled` | `true` | `true` |
+| Secret（各自 4 个） | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY` | 同左（独立值） |
 
 要点：
 
-- **容器不直接暴露**：所有请求先经 Worker，再由 `getContainer` 路由到容器（底层是 Durable Object）。
-- **单实例**：元数据索引 `index.json` 启动时一次性载入内存，故 `max_instances = 1`，多实例会读到过期数据。
-- **无状态**：照片与元数据都在 R2，容器本地磁盘是临时的，重启不丢数据。
+- **容器不直接暴露**：请求先到 Worker，再经 Durable Object 路由到容器
+- **单实例约束**：元数据索引 `index.json` 启动时载入内存，`max_instances = 1`，多实例会读到过期数据并互相覆盖
+- **无状态容器**：照片与元数据都在各自环境的 R2 桶；容器本地磁盘是临时的
+- **数据隔离**：测试与生产不共享 R2 桶、Secret、Worker 或 Container
 
 ---
 
-## 2. 部署资源清单
+## 2. 前置资源清单
 
-### 2.1 Cloudflare 侧（一次性准备）
+### 2.1 Cloudflare 侧
 
-| 资源 | 说明 | 获取方式 |
-|------|------|---------|
-| Cloudflare 账户 | **需付费计划**（Containers 为付费产品，需 Workers Paid 及以上） | 升级账户计划 |
-| Account ID | 账户唯一标识，用于 R2 端点推导 | Dashboard 首页 / Workers & Pages 概览页 |
-| R2 桶 | 存放照片与元数据，建议名 `piggyvoyager-photos` | Dashboard → R2 → Create bucket |
-| R2 API Token | 生成后得到 `Access Key ID` + `Secret Access Key` | Dashboard → R2 → Manage R2 API Tokens → Create API Token，权限给「Object Read & Write」 |
+| 资源 | 说明 |
+|------|------|
+| Cloudflare 账户 | 需 Workers Paid 计划（Containers 为付费产品） |
+| 域名 / Zone | 域名已加入 Cloudflare 并激活，例如 `piggyvoyager.app` |
+| R2 桶 | `piggyvoyager-photos`（生产）、`piggyvoyager-photos-test`（测试） |
+| R2 API Token | 每个桶一个 Token（Object Read & Write，作用范围仅对应桶）；记录 Access Key ID / Secret Access Key |
+| 自定义域名 | 在 `wrangler.jsonc` 的 `routes` 中声明 `custom_domain: true`，部署时自动创建 DNS 记录与证书 |
 
-### 2.2 敏感配置（自定，不进 git）
+> `R2_ACCOUNT_ID` 为非敏感配置，直接写在 `wrangler.jsonc` 每个环境的 `vars` 中；桶名同样在 `vars` 中配置。
+> R2 API Token 的 **Token value** 是 Cloudflare REST API 的 Bearer Token，本项目不使用；S3 访问只需要 **Access Key ID + Secret Access Key**。
 
-| 配置 | 说明 | 生成建议 |
-|------|------|---------|
-| `AUTH_PASSWORD` | 两人共享的登录口令 | 自拟 |
-| `SESSION_SECRET_KEY` | Cookie 签名密钥 | `python -c "import secrets; print(secrets.token_hex(32))"` |
-| `R2_ACCESS_KEY_ID` | R2 API Token | 见 2.1 |
-| `R2_SECRET_ACCESS_KEY` | R2 API Token | 见 2.1 |
+### 2.2 Cloudflare Worker Secret（每个环境各 4 个）
 
-> 以上四项一律通过 Worker Secret 下发，**绝不写入代码或 wrangler.jsonc**。
+| Secret | 说明 |
+|--------|------|
+| `R2_ACCESS_KEY_ID` | 对应环境 R2 API Token 的 Access Key ID |
+| `R2_SECRET_ACCESS_KEY` | 对应环境 R2 API Token 的 Secret Access Key |
+| `AUTH_PASSWORD` | 共享登录口令（生产/测试建议不同） |
+| `SESSION_SECRET_KEY` | Cookie 签名密钥；可用 `python -c "import secrets; print(secrets.token_hex(32))"` 生成 |
 
-### 2.3 本地工具
+### 2.3 GitHub Actions 配置
 
-| 工具 | 用途 | 最低版本 |
-|------|------|---------|
-| Docker | `wrangler deploy` 构建容器镜像（需 linux/amd64） | 近期稳定版 |
-| Node.js + npm | 安装 wrangler 与 `@cloudflare/containers` | Node 18+ |
-| wrangler | 部署与 Secret 管理（经 `npm install` 引入） | 4.x |
+仓库 Settings → Secrets and variables → Actions 需配置：
+
+| Secret | 说明 |
+|--------|------|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API Token，权限建议：Workers Scripts:Edit、Workers Containers:Edit、Account Settings:Read |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Account ID |
+
+GitHub Environments：`cd-prod.yml` 使用 `environment: production`（当前无 protection rules，用于记录部署环境）。
+
+### 2.4 本地工具
+
+| 工具 | 用途 | 版本 |
+|------|------|------|
+| Python | 本地后端 | 3.12 |
+| Node.js + npm | wrangler 与 `@cloudflare/containers` | 22（`package-lock.json` 依赖要求 >= 22） |
+| wrangler | 部署与 Secret 管理 | 4.x（由 `package-lock.json` 锁定） |
+| Docker | 构建容器镜像（linux/amd64） | 近期稳定版 |
+
+本地环境变量说明：
+
+- `app/config.py` 只加载项目根目录的 `.env`；`.env.example` 为模板
+- 工作区中的 `.env.prod` / `.env.test`（已被 `.gitignore` 忽略，含真实凭据）用于本地切换环境：需要切换时复制为目标 `.env`（如 `Copy-Item .env.test .env`）或直接导出对应环境变量
+- 不要把任何 `.env*`（除 `.env.example`）提交进 Git
 
 ---
 
 ## 3. 配置与代码对照
 
-| Settings 字段（`app/config.py`） | 环境变量 | 传递方式 | 默认值 |
-|------|------|------|------|
-| `r2_account_id` | `R2_ACCOUNT_ID` | `vars`（非敏感） | 无 |
-| `r2_bucket_name` | `R2_BUCKET_NAME` | `vars`（非敏感） | 无 |
-| `r2_access_key_id` | `R2_ACCESS_KEY_ID` | Secret | 无 |
-| `r2_secret_access_key` | `R2_SECRET_ACCESS_KEY` | Secret | 无 |
-| `auth_password` | `AUTH_PASSWORD` | Secret | 无 |
-| `session_secret_key` | `SESSION_SECRET_KEY` | Secret | 无 |
-| `cookie_secure` | `COOKIE_SECURE` | `vars`（非敏感） | `false`（生产设 `true`） |
-| `r2_endpoint_url` | `R2_ENDPOINT_URL` | —（可省略） | 自动推导 `https://<account_id>.r2.cloudflarestorage.com` |
-| `metadata_index_key` | `METADATA_INDEX_KEY` | —（可省略） | `index.json` |
+`app/config.py` 中 Settings 字段与环境变量对应关系：
 
-> `r2_endpoint_url` 与 `metadata_index_key` 有默认值，未在 wrangler 配置中显式下发；如需自定义再补。
+| Settings 字段 | 环境变量 | 传递方式 | 默认值 |
+|---------------|----------|----------|--------|
+| `r2_account_id` | `R2_ACCOUNT_ID` | `wrangler.jsonc` `vars`（双环境） | 无 |
+| `r2_bucket_name` | `R2_BUCKET_NAME` | `wrangler.jsonc` `vars`（双环境不同） | 无 |
+| `cookie_secure` | `COOKIE_SECURE` | `wrangler.jsonc` `vars`（双环境 `"true"`） | `false` |
+| `r2_access_key_id` | `R2_ACCESS_KEY_ID` | Worker Secret | 无 |
+| `r2_secret_access_key` | `R2_SECRET_ACCESS_KEY` | Worker Secret | 无 |
+| `auth_password` | `AUTH_PASSWORD` | Worker Secret | 无 |
+| `session_secret_key` | `SESSION_SECRET_KEY` | Worker Secret | 无 |
+| `session_max_age_seconds` | `SESSION_MAX_AGE_SECONDS` | 未在 wrangler 配置中下发 | `604800`（7 天） |
+| `r2_endpoint_url` | `R2_ENDPOINT_URL` | 未在 wrangler 配置中下发 | 自动推导 `https://<account_id>.r2.cloudflarestorage.com` |
+| `metadata_index_key` | `METADATA_INDEX_KEY` | 未在 wrangler 配置中下发 | `index.json` |
 
----
-
-## 4. 部署步骤
-
-### 4.1 Cloudflare 侧一次性准备
-
-1. 确认账户已开通付费计划。
-2. 创建 R2 桶（如 `piggyvoyager-photos`）。
-3. 创建 R2 API Token，记录 `Access Key ID` 与 `Secret Access Key`。
-4. 记录 Account ID。
-
-### 4.2 本地安装
-
-```bash
-npm install          # 安装 wrangler 与 @cloudflare/containers，并生成 package-lock.json 锁定版本
-npx wrangler login   # 登录 Cloudflare 账户
-```
-
-### 4.3 填写非敏感配置
-
-编辑 `wrangler.jsonc`，把 `vars` 中的两个占位值换成真实值：
-
-```jsonc
-"vars": {
-  "R2_ACCOUNT_ID": "你的账户 ID",
-  "R2_BUCKET_NAME": "piggyvoyager-photos",
-  "COOKIE_SECURE": "true"
-}
-```
-
-### 4.4 设置 Secret（敏感配置）
-
-```bash
-npx wrangler secret put R2_ACCESS_KEY_ID
-npx wrangler secret put R2_SECRET_ACCESS_KEY
-npx wrangler secret put AUTH_PASSWORD
-npx wrangler secret put SESSION_SECRET_KEY
-```
-
-> 每条命令会交互式提示输入值。四项都在 `secrets.required` 中声明，`wrangler deploy` 会校验缺失项。
-
-### 4.5 部署
-
-```bash
-npm run deploy        # 即 npx wrangler deploy
-```
-
-首次部署会：构建 Docker 镜像 → 推送镜像 → 创建 Container 应用与 Worker → 上线。
-
-### 4.6 验证
-
-1. 打开部署返回的 `*.workers.dev` 域名（或自定义域名）。
-2. 用 `AUTH_PASSWORD` 登录。
-3. 上传一张照片 → 列表可见 → 点击可查看原图。
-4. 用 `keyword` / `location` / 时间范围搜索，确认命中。
-5. 无痕窗口直接访问 `/api/photos`，确认返回 401。
+> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把前 7 项传给容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY` 或 `SESSION_MAX_AGE_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
 
 ---
 
-## 5. 本地开发（可选，不经过 Cloudflare）
+## 4. 分支模型与 CI/CD
 
-用于联调 API 与前端，直接用 uvicorn 起本地服务：
+### 4.1 长期分支
 
-```bash
-cp .env.example .env        # 填入 R2 凭据、AUTH_PASSWORD、SESSION_SECRET_KEY
+| 分支 | 用途 | 自动部署 | 访问地址 |
+|------|------|----------|----------|
+| `develop` | 集成分支、日常开发、测试验证 | `cd-test.yml` → `wrangler deploy --env test` | https://test.piggyvoyager.app |
+| `main` | 生产发布分支 | `cd-prod.yml` → `wrangler deploy --env production` | https://piggyvoyager.app |
+
+详细协作流程（feature 分支、PR 合并方式、hotfix）见 `.claude/CLAUDE.md` 第六节。
+
+### 4.2 GitHub Actions 工作流
+
+| 工作流 | 触发 | 内容 |
+|--------|------|------|
+| `.github/workflows/ci.yml` | PR 目标为 `main` / `develop` | `static-check`（`ruff check .`、`ruff format --check .`、`mypy app main.py`）、`test`（`python -m pytest -q`） |
+| `.github/workflows/cd-test.yml` | push `develop` / 手动 `workflow_dispatch` | `npm ci` → `npx wrangler deploy --env test` |
+| `.github/workflows/cd-prod.yml` | push `main` / 手动 `workflow_dispatch` | `npm ci` → `npx wrangler deploy --env production` |
+
+- 部署门禁由 PR 检查承担；`develop` / `main` 的 push 由对应 CD 处理
+- 两个 CD 都设置了 `concurrency`（`deploy-prod` / `deploy-test`，`cancel-in-progress: false`），避免并发部署
+- 合并命令（单人仓库使用规则集 admin bypass）：
+  - feature PR → `develop`：`gh pr merge <号> --rebase --admin`
+  - release PR `develop` → `main`：`gh pr merge <号> --merge --admin`
+
+### 4.3 分支保护（Ruleset）
+
+- `Main Protection`（默认分支 `main`）：必须 PR、1 approval、Code Owner review、`static-check`/`test` 必需检查、仅允许 **Merge commit**、禁止删除/强推
+- `Develop Protection`（`develop`）：必须 PR、1 approval、Code Owner review、`static-check`/`test` 必需检查、仅允许 **Rebase**、禁止删除/强推
+- `.github/CODEOWNERS` 保护 `.github/workflows/` 与自身
+- 两条 ruleset 均配置 Repository admin always bypass，供单人仓库 owner 合并自己的 PR；外部贡献者 PR 仍需 owner approval
+
+### 4.4 每次部署做什么
+
+`wrangler deploy --env <env>` 会：
+
+1. 打包 `src/index.ts` 并上传 Worker（名称、`vars`、`routes`、Durable Object 绑定、Container 配置）
+2. 根据 `container.image`（`./Dockerfile`）构建并推送容器镜像
+3. 创建/更新对应环境的 Container 应用与自定义域名（首次部署自动创建 DNS 与证书）
+4. 校验该环境 `secrets.required` 中的 4 个 Secret 是否已存在（只校验存在，不会覆盖）
+
+---
+
+## 5. 部署步骤
+
+### 5.1 首次准备（Cloudflare + GitHub）
+
+1. 确认 Cloudflare 账户已开通 Workers Paid 计划，域名 Zone 已激活
+2. 创建 R2 桶：`piggyvoyager-photos`、`piggyvoyager-photos-test`
+3. 分别为两个桶创建 R2 API Token（Object Read & Write，仅对应桶）
+4. 本地登录与安装依赖：
+
+   ```powershell
+   npm install
+   npx wrangler login
+   ```
+
+5. 设置两个环境的 Secret：
+
+   ```powershell
+   # production
+   npx wrangler secret put R2_ACCESS_KEY_ID --env production
+   npx wrangler secret put R2_SECRET_ACCESS_KEY --env production
+   npx wrangler secret put AUTH_PASSWORD --env production
+   npx wrangler secret put SESSION_SECRET_KEY --env production
+
+   # test（使用测试桶的 Token、测试口令与独立签名密钥）
+   npx wrangler secret put R2_ACCESS_KEY_ID --env test
+   npx wrangler secret put R2_SECRET_ACCESS_KEY --env test
+   npx wrangler secret put AUTH_PASSWORD --env test
+   npx wrangler secret put SESSION_SECRET_KEY --env test
+   ```
+
+6. 确认 Secret：`npx wrangler secret list --env production`、`npx wrangler secret list --env test`
+7. 在 GitHub 仓库设置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` Secrets
+8. 确认 `wrangler.jsonc` 中 `R2_ACCOUNT_ID` 与桶名正确
+
+### 5.2 手动部署验证（可选）
+
+```powershell
+npx wrangler deploy --env production --dry-run
+npx wrangler deploy --env test --dry-run
+```
+
+### 5.3 通过 CI/CD 部署
+
+- 推送到 `develop` → 自动部署测试环境
+- PR `develop` → `main` 合并（Merge commit）→ 推送 `main` 自动部署生产环境
+- 也可在 GitHub Actions 页面手动运行 `CD Test` / `CD Production`
+
+### 5.4 回滚
+
+`cd-prod.yml` 与 `cd-test.yml` 均支持 `workflow_dispatch` 的 `ref` 输入（默认分别为 `main` / `develop`）：
+
+1. GitHub Actions → 选择 `CD Production`（或 `CD Test`）→ Run workflow
+2. 在 `ref` 中填写要回滚到的 release tag 或 commit SHA（如 `20261218`），运行即可重新检出旧版本并部署
+
+- release tag 本身不会触发 CD；tag 仅作为回滚时的 ref 标记（建议每次生产发布后在 `main` 打 tag，如 `gh release create 20261218 --target main`）
+- 回滚后如需再次前滚，重新以 `main` / `develop` 触发即可
+
+### 5.5 验证清单
+
+1. 访问 https://piggyvoyager.app 与 https://test.piggyvoyager.app，返回 200
+2. 用对应环境 `AUTH_PASSWORD` 登录
+3. 上传一张照片 → 列表可见 → 点击可查看原图（流式返回）
+4. 用 `keyword` 搜索确认命中
+5. 无痕窗口访问 `/api/photos`、`/api/session`，确认返回 401
+6. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
+7. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
+
+> Windows 本机 curl 若出现 `CRYPT_E_REVOCATION_OFFLINE`，可加 `--ssl-no-revoke` 跳过本机 CRL 检查；浏览器不受影响。
+
+---
+
+## 6. 本地开发
+
+### 6.1 直接运行 FastAPI（不经过 Cloudflare）
+
+```powershell
+cp .env.example .env    # 填入 R2 凭据、AUTH_PASSWORD、SESSION_SECRET_KEY 等
 pip install -r requirements.txt
 uvicorn main:app --reload
 ```
 
-- 本地 `COOKIE_SECURE=false`（HTTP）。
-- 需要真实的 R2 凭据才能读写；仅看前端可临时跳过启动（但接口会报错）。
+- 本地 `COOKIE_SECURE=false`（HTTP）
+- `bootstrap()` 启动时会调用 `repository.load()` 访问 R2；没有可用 R2 凭据/网络时应用启动会失败，无法“跳过启动只看前端”
+- 需要切换生产/测试配置时，从 `.env.prod` / `.env.test` 复制到 `.env`，或直接设置对应环境变量
+
+### 6.2 使用 wrangler 本地运行 Worker + Container（可选）
+
+```powershell
+# 需要 Docker 已启动；在 .dev.vars 中配置 Secret（已被 .gitignore 忽略）
+npx wrangler dev --env test
+```
+
+- `wrangler.jsonc` 的 `containers`、`vars`、`secrets`、`routes` 都定义在环境块中，必须带 `--env test` 或 `--env production`
+- `.dev.vars` 中提供 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY` 等本地 Secret
+- 本地调试通常直接用 `uvicorn` 更轻量；只有需要验证 Worker/Container 链路时再用 `wrangler dev`
 
 ---
 
-## 6. 常见问题
+## 7. 日志与排查
+
+- **Dashboard**：Workers & Pages → 选择 `piggyvoyager-production` 或 `piggyvoyager-test`
+  - **Observability**：持久化日志查询（Worker 与 Container 日志；两个环境已启用 `observability.enabled`）
+  - **Logs → Live**：实时日志流
+- **命令行**：
+
+  ```powershell
+  npx wrangler tail piggyvoyager-production
+  npx wrangler tail piggyvoyager-test
+  ```
+
+- **容器实例日志**：Worker 的 Observability 与 Containers 区域均可查看（已开启 observability 后）
+- Workers Logs 有免费额度，超出按量计费；可在 `wrangler.jsonc` 调整 `observability` 采样
+
+---
+
+## 8. 常见问题
 
 | 现象 | 排查 |
 |------|------|
-| 容器启动失败 / 日志报 R2 连接错误 | 检查 Secret 与 `vars` 是否齐全、R2 Token 是否有读写权限 |
-| 多实例下照片列表偶发不一致 | 确认 `max_instances` 仍为 `1` |
-| 登录后 Cookie 未生效 | 确认生产 `COOKIE_SECURE=true` 且站点走 HTTPS |
-| 本地 `wrangler dev` 起容器失败 | 确认 Docker 已启动，必要时设置 `DOCKER_HOST` |
+| 容器启动失败 / R2 连接错误 | 检查对应环境 `vars` 与 4 个 Secret 是否齐全；R2 Token 是否有对应桶读写权限 |
+| 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 4 个名称都在；重新 `secret put --env <env>` |
+| 列表偶发不一致/数据丢失 | 确认 `max_instances` 仍为 `1`；确认没有旧 Worker 指向同一 R2 桶 |
+| 登录后 Cookie 未生效 | 线上 `COOKIE_SECURE=true` 且必须走 HTTPS；检查浏览器是否拦截 Cookie |
+| 自定义域名无法访问 | 确认域名 Zone 已激活、`routes` 已声明 `custom_domain: true`、部署日志已创建域名 |
+| 本地 `wrangler dev` 起容器失败 | 确认 Docker 已启动；命令是否带 `--env test`；`.dev.vars` 是否齐全 |
+| 部署时报 Actions 权限错误 | 检查 `CLOUDFLARE_API_TOKEN` 是否包含 Workers Scripts:Edit、Workers Containers:Edit 等权限 |

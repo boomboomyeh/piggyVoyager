@@ -16,11 +16,11 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 
 ## 🛠️ 技术栈
 
-- **后端**：Python 3.12 / FastAPI
-- **架构**：领域驱动设计（DDD）四层架构 + Protocol-Factory-Infrastructure 依赖注入
-- **前端**：静态 HTML + 原生 JS（由 FastAPI 托管，无框架）
+- **后端**：Python 3.12 / FastAPI（托管静态前端与 `/api/*`）
+- **架构**：DDD 四层架构 + Protocol + Composition Root 依赖注入
+- **前端**：静态 HTML + 原生 JS（无框架 / 无构建链）
 - **存储**：Cloudflare R2（照片二进制 + `index.json` 元数据索引）
-- **部署**：Cloudflare Workers + Cloudflare Containers
+- **部署**：Cloudflare Workers + Cloudflare Containers（production / test 双环境，自定义域名）
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 
@@ -28,11 +28,13 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 
 <img align="right" width="150" hspace="20" src="assets/IMG_3980.gif" alt="功能插画" />
 
-- 🔒 **私密访问**：完全私有，仅我们两人可访问，不对外开放
+- 🔒 **私密访问**：共享口令 + 签名 Cookie，完全私有
 - 🌍 **全球访问**：部署在 Cloudflare 边缘网络，出国旅行也能低延迟访问
-- 📦 **照片持久化存储**：照片安全、长久地保存在云端（Cloudflare R2）
-- 🔍 **简单搜索**：按关键词、地点或时间快速找到想看的照片
+- 📦 **照片持久化存储**：照片保存在 Cloudflare R2，取图经后端鉴权后流式回传
+- 🔍 **简单搜索**：当前前端支持按关键词搜索（后端查询接口预留 `location` / `start` / `end` 过滤参数，前端地点/时间筛选待后续迭代）
 - 🧸 **温馨可爱的前端**：温暖治愈的视觉风格
+
+> 访问地址：生产 https://piggyvoyager.app ｜ 测试 https://test.piggyvoyager.app
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 
@@ -44,11 +46,13 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 接口层（api） → 应用层（service） → 领域层（domain） ← 基础设施层（infrastructure）
 ```
 
-- 领域层是核心，不依赖任何上层
-- 基础设施层实现领域层定义的接口（依赖倒置）
-- 应用层只做编排，不包含业务逻辑
+- 领域层是核心（`Photo`、`Album`、`SearchQuery`），不依赖任何上层
+- 基础设施能力协议定义在 `app/service/protocols/`，由 Service 消费
+- 基础设施层以结构子类型实现协议（R2 存储/仓库、Cookie 认证）
+- 组合根 `app/bootstrap.py` 负责创建实现、加载索引并注入 `app.state`
+- 应用层只做用例编排，不包含业务逻辑
 
-具体设计准则与检查清单见 `.claude/CLAUDE.md`。
+完整设计见 [docs/design.md](docs/design.md)，架构与协作准则见 `.claude/CLAUDE.md`。
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 
@@ -56,15 +60,24 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 
 ```
 app/
-  api/              # 接口层：HTTP 路由、参数校验、认证依赖、响应封装
-  service/          # 应用层：用例编排 + 工厂函数 + bootstrap 自动发现
-    protocols/      # 协议定义（typing.Protocol）
-  domain/           # 领域层：Photo、Album（聚合根）、SearchQuery
-  infrastructure/   # 基础设施层：R2 存储、元数据仓库、Cookie 认证
-static/             # 前端静态资源（HTML / JS / CSS）
-tests/              # 单元测试
-src/                # Cloudflare Worker 入口（代理到容器）
-docs/               # 设计文档与部署手册
+  bootstrap.py        # 组合根：创建并注入基础设施与服务
+  config.py           # Settings（Pydantic BaseSettings）
+  api/                # 接口层：路由、认证依赖、错误处理
+  service/            # 应用层：用例编排 + protocols/ 能力协议
+  domain/             # 领域层：Photo、Album（聚合根）、SearchQuery
+  infrastructure/     # 基础设施层：R2 客户端/存储/仓库、Cookie 认证
+static/               # 前端静态资源（HTML / JS / CSS）
+src/                  # Cloudflare Worker 入口（代理到 Container）
+tests/                # 单元测试
+docs/
+  design.md           # 技术设计（架构、数据模型、API、配置）
+  deploy.md           # 部署、CI/CD 与运维手册
+  development-plan.md # 开发计划、进度与待办
+.github/              # CI/CD 工作流与 CODEOWNERS
+main.py               # FastAPI 入口
+wrangler.jsonc        # Cloudflare Workers/Containers 双环境配置
+Dockerfile            # 容器镜像定义
+assets/               # README 插图等资源
 ```
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
@@ -74,14 +87,16 @@ docs/               # 设计文档与部署手册
 ### 本地开发
 
 ```bash
-cp .env.example .env          # 填入 R2 凭据、AUTH_PASSWORD、SESSION_SECRET_KEY
+cp .env.example .env          # 填入 R2 凭据、AUTH_PASSWORD、SESSION_SECRET_KEY 等
 pip install -r requirements.txt
 uvicorn main:app --reload
 ```
 
-### 部署到 Cloudflare
+### 部署与分支
 
-完整步骤见 [docs/deploy.md](docs/deploy.md)，技术设计见 [docs/design.md](docs/design.md)。
+- 完整部署步骤见 [docs/deploy.md](docs/deploy.md)
+- 长期分支：`develop` → 测试环境（push 自动部署）；`main` → 生产环境（push 自动部署）
+- 日常开发：从 `develop` 拉 feature 分支 → PR 到 `develop`（rebase 合并）→ 验证后 PR `develop` → `main`（merge commit）
 
 ### 质量检查
 
@@ -94,9 +109,10 @@ pytest
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
 
-## 📝 开发规范
+## 📝 开发规范与进度
 
 <img align="right" width="150" hspace="20" src="assets/IMG_3992.gif" alt="结尾插画" />
 
-- 架构准则：见 `.claude/CLAUDE.md`
+- 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（当前里程碑：M7 架构与文档整理进行中）
