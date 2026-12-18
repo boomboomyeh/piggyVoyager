@@ -51,9 +51,9 @@
 | 7.1 | 组合根迁移到 `app/bootstrap.py`，`app/service/__init__.py` 仅保留包标识 | ✅ 已完成 | 新增 `app/bootstrap.py`；`main.py` 改从 `app.bootstrap` 导入；测试改为 `tests/test_bootstrap.py` |
 | 7.2 | 流式取图：R2 分块读取 + `StreamingResponse` | ✅ 已完成 | `R2Client.get_stream()` 64KB 分块，生成器 `finally` 释放连接；协议/存储/服务/路由/测试同步 |
 | 7.3 | 会话过期：默认 7 天可配置 | ✅ 已完成 | `Settings.session_max_age_seconds=604800`（`SESSION_MAX_AGE_SECONDS`）；`CookieAuth.loads(max_age=...)` 与 `set_cookie(max_age=...)` 同步；补过期测试 |
-| 7.4 | 拆分并重写文档：`design.md` 只留设计；新建 `development-plan.md`；重写 `CLAUDE.md`、`deploy.md`、`README.md` | 🔄 进行中 | 本轮执行 |
-| 7.5 | 双环境启用 `observability.enabled`（Worker/Container 日志采集） | ⏳ 待办 | 计划加在 `wrangler.jsonc` 两个环境 |
-| 7.6 | `package.json` 脚本显式 `--env` 等小配置 | ⏳ 待办 | 与 7.5 同批处理 |
+| 7.4 | 拆分并重写文档：`design.md` 只留设计；新建 `development-plan.md`；重写 `CLAUDE.md`、`deploy.md`、`README.md` | ✅ 已完成 | `design.md` 只留设计；新建 `development-plan.md`；`CLAUDE.md`/`deploy.md`/`README.md` 按实际结构重写；`.env.example` 补可选配置 |
+| 7.5 | 双环境启用 `observability.enabled`（Worker/Container 日志采集） | ✅ 已完成 | `wrangler.jsonc` 的 production/test 环境均加 `observability: { enabled: true }`；`--dry-run` 校验通过 |
+| 7.6 | `package.json` 脚本显式 `--env` 等小配置 | ✅ 已完成 | `dev` → `wrangler dev --env test`；`deploy:test`/`deploy:prod` 显式环境，移除裸 `deploy` |
 
 ---
 
