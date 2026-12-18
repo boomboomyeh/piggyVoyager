@@ -132,3 +132,27 @@ def test_list_photos_supports_limit_and_offset(client: TestClient) -> None:
         )
     page = client.get("/api/photos", params={"limit": 2, "offset": 1}).json()["data"]
     assert len(page) == 2
+
+
+def test_batch_upload_returns_partial_results(client: TestClient) -> None:
+    _login(client)
+    resp = client.post(
+        "/api/photos/batch",
+        files=[
+            ("files", ("a.jpg", make_image_bytes(), "image/jpeg")),
+            ("files", ("b.png", make_image_bytes("PNG"), "image/png")),
+            ("files", ("bad.txt", b"not an image", "text/plain")),
+        ],
+        data={"location": "Tokyo", "tags": "trip, food", "caption": "batch"},
+    )
+    assert resp.status_code == 201
+    data = resp.json()["data"]
+    assert len(data["photos"]) == 2
+    assert len(data["errors"]) == 1
+    assert data["errors"][0]["filename"] == "bad.txt"
+    assert data["errors"][0]["code"] == "validation_error"
+    assert all(photo["location"] == "Tokyo" for photo in data["photos"])
+    assert all(photo["tags"] == ["trip", "food"] for photo in data["photos"])
+
+    listing = client.get("/api/photos").json()["data"]
+    assert len(listing) == 2

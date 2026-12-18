@@ -1,8 +1,13 @@
 const $ = (id) => document.getElementById(id);
 const PAGE_SIZE = 100;
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_BATCH_BYTES = 80 * 1024 * 1024;
+const MAX_BATCH_FILES = 20;
+const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "cr2", "heic", "heif"]);
 
 let currentPage = 0;
 let hasNextPage = false;
+let pollTimer = null;
 
 async function api(path, options = {}) {
   const res = await fetch(path, options);
@@ -21,7 +26,19 @@ function setAppError(message) {
   $("app-error").textContent = message;
 }
 
+function setUploadStatus(message) {
+  $("upload-status").textContent = message;
+}
+
+function clearPoll() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
 function showLogin() {
+  clearPoll();
   $("login-view").classList.remove("hidden");
   $("app-view").classList.add("hidden");
 }
@@ -68,13 +85,21 @@ async function loadPhotos(page = 0) {
   params.set("limit", String(PAGE_SIZE + 1));
   params.set("offset", String(page * PAGE_SIZE));
 
+  clearPoll();
   setAppError("");
   try {
     const photos = await api(`/api/photos?${params.toString()}`);
     currentPage = page;
     hasNextPage = photos.length > PAGE_SIZE;
-    renderPhotos(photos.slice(0, PAGE_SIZE));
+    const pagePhotos = photos.slice(0, PAGE_SIZE);
+    renderPhotos(pagePhotos);
     renderPagination();
+    if (pagePhotos.some((photo) => ["pending", "processing"].includes(photo.processing_status))) {
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        loadPhotos(currentPage);
+      }, 3000);
+    }
   } catch (err) {
     setAppError(err.message);
   }
@@ -100,34 +125,107 @@ function renderPhotos(photos) {
     const card = document.createElement("figure");
     card.className = "photo-card";
 
-    const img = document.createElement("img");
-    img.src = `/api/photos/${photo.id}/content`;
-    img.alt = photo.caption || photo.filename;
-    img.loading = "lazy";
+    const status = photo.processing_status;
+    if (status === "pending" || status === "processing") {
+      const placeholder = document.createElement("div");
+      placeholder.className = "photo-placeholder";
+      placeholder.textContent = "图片转换中…";
+      card.appendChild(placeholder);
+    } else if (status === "failed") {
+      const placeholder = document.createElement("div");
+      placeholder.className = "photo-placeholder failed";
+      placeholder.textContent = "转换失败";
+      card.appendChild(placeholder);
+    } else {
+      const img = document.createElement("img");
+      img.src = photo.webp_key
+        ? `/api/photos/${photo.id}/content?variant=webp`
+        : `/api/photos/${photo.id}/content`;
+      img.alt = photo.caption || photo.filename;
+      img.loading = "lazy";
+      card.appendChild(img);
+    }
 
     const caption = document.createElement("figcaption");
     caption.textContent = [photo.location, photo.caption].filter(Boolean).join(" · ");
-
-    card.append(img, caption);
+    card.appendChild(caption);
     grid.appendChild(card);
   }
 }
 
+function splitUploadBatches(files) {
+  const batches = [];
+  let current = [];
+  let currentBytes = 0;
+  for (const file of files) {
+    const exceedsBytes = current.length > 0 && currentBytes + file.size > MAX_BATCH_BYTES;
+    const exceedsCount = current.length >= MAX_BATCH_FILES;
+    if (exceedsBytes || exceedsCount) {
+      batches.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(file);
+    currentBytes += file.size;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
+
+function validateSelectedFiles(files) {
+  const valid = [];
+  const errors = [];
+  for (const file of files) {
+    const ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+    if (!ALLOWED_EXTENSIONS.has(ext)) {
+      errors.push(`${file.name}: 不支持的格式`);
+      continue;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      errors.push(`${file.name}: 超过 50MB 限制`);
+      continue;
+    }
+    valid.push(file);
+  }
+  return { valid, errors };
+}
+
 async function upload() {
   const fileInput = $("file");
-  if (!fileInput.files.length) return;
+  const files = Array.from(fileInput.files);
+  if (!files.length) return;
 
   setAppError("");
-  const form = new FormData();
-  form.append("file", fileInput.files[0]);
-  form.append("location", $("location").value);
-  form.append("tags", $("tags").value);
-  form.append("caption", $("caption").value);
+  const { valid, errors } = validateSelectedFiles(files);
+  if (!valid.length) {
+    setAppError(errors.join("；"));
+    return;
+  }
+
+  const batches = splitUploadBatches(valid);
+  let uploadedCount = 0;
   try {
-    await api("/api/photos", { method: "POST", body: form });
-    hideUploadForm();
-    await loadPhotos(0);
+    for (let i = 0; i < batches.length; i++) {
+      setUploadStatus(`上传中（${i + 1}/${batches.length} 批）...`);
+      const form = new FormData();
+      for (const file of batches[i]) form.append("files", file);
+      form.append("location", $("location").value);
+      form.append("tags", $("tags").value);
+      form.append("caption", $("caption").value);
+      const result = await api("/api/photos/batch", { method: "POST", body: form });
+      uploadedCount += result.photos.length;
+      for (const item of result.errors) {
+        errors.push(`${item.filename}: ${item.message}`);
+      }
+    }
+    setUploadStatus("");
+    if (errors.length) setAppError(errors.join("；"));
+    if (uploadedCount > 0) {
+      hideUploadForm();
+      await loadPhotos(0);
+    }
   } catch (err) {
+    setUploadStatus("");
     setAppError(err.message);
   }
 }
@@ -138,6 +236,7 @@ function hideUploadForm() {
   $("location").value = "";
   $("tags").value = "";
   $("caption").value = "";
+  setUploadStatus("");
 }
 
 $("login-btn").addEventListener("click", login);

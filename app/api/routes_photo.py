@@ -71,7 +71,7 @@ async def upload_photo(
 ) -> dict:
     content = await file.read(settings.max_upload_bytes + 1)
     filename = file.filename or "photo"
-    tag_list = [tag.strip() for tag in tags.split(",") if tag.strip()] if tags else []
+    tag_list = _split_tags(tags)
     try:
         photo = await photos.upload(
             content=content,
@@ -86,3 +86,46 @@ async def upload_photo(
     except UnsupportedImageFormatError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"data": photo.model_dump(mode="json")}
+
+
+@router.post("/batch", status_code=201)
+async def upload_photos_batch(
+    files: Annotated[list[UploadFile], File()],
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    taken_at: Annotated[AwareDatetime | None, Form()] = None,
+    location: Annotated[str | None, Form()] = None,
+    tags: Annotated[str | None, Form()] = None,
+    caption: Annotated[str, Form()] = "",
+) -> dict:
+    if not files:
+        raise HTTPException(status_code=422, detail="请至少选择一个文件")
+
+    tag_list = _split_tags(tags)
+    uploaded: list[dict] = []
+    errors: list[dict] = []
+    for file in files:
+        filename = file.filename or "photo"
+        content = await file.read(settings.max_upload_bytes + 1)
+        try:
+            photo = await photos.upload(
+                content=content,
+                filename=filename,
+                taken_at=taken_at,
+                location=location,
+                tags=tag_list,
+                caption=caption,
+            )
+        except ImageTooLargeError as exc:
+            errors.append({"filename": filename, "code": "payload_too_large", "message": str(exc)})
+        except UnsupportedImageFormatError as exc:
+            errors.append({"filename": filename, "code": "validation_error", "message": str(exc)})
+        else:
+            uploaded.append(photo.model_dump(mode="json"))
+    return {"data": {"photos": uploaded, "errors": errors}}
+
+
+def _split_tags(tags: str | None) -> list[str]:
+    if not tags:
+        return []
+    return [tag.strip() for tag in tags.split(",") if tag.strip()]
