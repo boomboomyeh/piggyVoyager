@@ -1,11 +1,18 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import get_album_service, get_current_session, get_photo_service
+from app.api.deps import (
+    get_album_service,
+    get_current_session,
+    get_photo_service,
+    get_settings,
+)
+from app.config import Settings
 from app.domain.datetime_types import AwareDatetime
+from app.domain.image_format import ImageTooLargeError, UnsupportedImageFormatError
 from app.domain.search_query import SearchQuery
 from app.service.album_service import AlbumService
 from app.service.photo_service import PhotoService
@@ -43,8 +50,9 @@ async def get_photo(
 async def get_photo_content(
     photo_id: UUID,
     photos: Annotated[PhotoService, Depends(get_photo_service)],
+    variant: Literal["original", "webp", "jpeg"] = "original",
 ) -> StreamingResponse:
-    result = await photos.get_content(photo_id)
+    result = await photos.get_content(photo_id, variant)
     if result is None:
         raise HTTPException(status_code=404, detail="照片不存在")
     chunks, content_type = result
@@ -55,20 +63,26 @@ async def get_photo_content(
 async def upload_photo(
     file: Annotated[UploadFile, File()],
     photos: Annotated[PhotoService, Depends(get_photo_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
     taken_at: Annotated[AwareDatetime | None, Form()] = None,
     location: Annotated[str | None, Form()] = None,
     tags: Annotated[str | None, Form()] = None,
     caption: Annotated[str, Form()] = "",
 ) -> dict:
-    content = await file.read()
+    content = await file.read(settings.max_upload_bytes + 1)
+    filename = file.filename or "photo"
     tag_list = [tag.strip() for tag in tags.split(",") if tag.strip()] if tags else []
-    photo = await photos.upload(
-        content=content,
-        filename=file.filename or "photo.jpg",
-        content_type=file.content_type or "application/octet-stream",
-        taken_at=taken_at,
-        location=location,
-        tags=tag_list,
-        caption=caption,
-    )
+    try:
+        photo = await photos.upload(
+            content=content,
+            filename=filename,
+            taken_at=taken_at,
+            location=location,
+            tags=tag_list,
+            caption=caption,
+        )
+    except ImageTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except UnsupportedImageFormatError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"data": photo.model_dump(mode="json")}

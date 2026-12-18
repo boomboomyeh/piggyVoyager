@@ -1,5 +1,7 @@
 from fastapi.testclient import TestClient
 
+from tests.helpers import make_image_bytes
+
 
 def _login(client: TestClient) -> None:
     client.post("/api/login", json={"password": "pw"})
@@ -13,29 +15,40 @@ def test_upload_then_list(client: TestClient) -> None:
     _login(client)
     resp = client.post(
         "/api/photos",
-        files={"file": ("a.jpg", b"imgdata", "image/jpeg")},
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
         data={"location": "Tokyo", "tags": "trip,food", "caption": "ramen"},
     )
     assert resp.status_code == 201
     photo = resp.json()["data"]
     assert photo["location"] == "Tokyo"
     assert photo["tags"] == ["trip", "food"]
+    assert photo["processing_status"] == "pending"
 
     listing = client.get("/api/photos").json()["data"]
     assert len(listing) == 1
     assert listing[0]["id"] == photo["id"]
 
 
+def test_upload_rejects_unsupported_format(client: TestClient) -> None:
+    _login(client)
+    resp = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", b"not an image", "image/jpeg")},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "validation_error"
+
+
 def test_search_filters_by_keyword(client: TestClient) -> None:
     _login(client)
     client.post(
         "/api/photos",
-        files={"file": ("a.jpg", b"imgdata", "image/jpeg")},
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
         data={"caption": "ramen in Tokyo"},
     )
     client.post(
         "/api/photos",
-        files={"file": ("b.jpg", b"imgdata", "image/jpeg")},
+        files={"file": ("b.jpg", make_image_bytes(), "image/jpeg")},
         data={"caption": "beach day"},
     )
     results = client.get("/api/photos", params={"keyword": "ramen"}).json()["data"]
@@ -45,11 +58,15 @@ def test_search_filters_by_keyword(client: TestClient) -> None:
 
 def test_get_photo_content(client: TestClient) -> None:
     _login(client)
-    upload = client.post("/api/photos", files={"file": ("a.jpg", b"imgdata", "image/jpeg")})
+    image = make_image_bytes()
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", image, "image/jpeg")},
+    )
     photo_id = upload.json()["data"]["id"]
     resp = client.get(f"/api/photos/{photo_id}/content")
     assert resp.status_code == 200
-    assert resp.content == b"imgdata"
+    assert resp.content == image
     assert resp.headers["content-type"] == "image/jpeg"
 
 
@@ -71,7 +88,7 @@ def test_upload_rejects_naive_taken_at(client: TestClient) -> None:
     _login(client)
     resp = client.post(
         "/api/photos",
-        files={"file": ("a.jpg", b"imgdata", "image/jpeg")},
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
         data={"taken_at": "2024-08-01T00:00:00"},
     )
     assert resp.status_code == 422
@@ -82,7 +99,7 @@ def test_upload_and_search_with_taken_at_location_and_range(client: TestClient) 
     _login(client)
     client.post(
         "/api/photos",
-        files={"file": ("a.jpg", b"imgdata", "image/jpeg")},
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
         data={
             "taken_at": "2024-08-10T10:00:00+09:00",
             "location": "Tokyo",
@@ -91,7 +108,7 @@ def test_upload_and_search_with_taken_at_location_and_range(client: TestClient) 
     )
     client.post(
         "/api/photos",
-        files={"file": ("b.jpg", b"imgdata", "image/jpeg")},
+        files={"file": ("b.jpg", make_image_bytes(), "image/jpeg")},
         data={"taken_at": "2024-09-10T10:00:00+09:00", "location": "Kyoto"},
     )
     by_location = client.get("/api/photos", params={"location": "tokyo"}).json()["data"]
@@ -110,7 +127,7 @@ def test_list_photos_supports_limit_and_offset(client: TestClient) -> None:
     for i in range(3):
         client.post(
             "/api/photos",
-            files={"file": (f"{i}.jpg", b"imgdata", "image/jpeg")},
+            files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
             data={"caption": f"photo {i}"},
         )
     page = client.get("/api/photos", params={"limit": 2, "offset": 1}).json()["data"]

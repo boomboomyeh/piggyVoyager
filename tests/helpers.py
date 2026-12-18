@@ -1,5 +1,9 @@
+import io
 from collections.abc import AsyncIterator
 
+from PIL import Image
+
+from app.config import Settings
 from app.infrastructure.r2_client import R2Client
 
 
@@ -36,3 +40,34 @@ class FakeR2Client(R2Client):
 
 async def collect_stream(stream: AsyncIterator[bytes]) -> bytes:
     return b"".join([chunk async for chunk in stream])
+
+
+def make_image_bytes(
+    image_format: str = "JPEG",
+    size: tuple[int, int] = (4, 4),
+    color: tuple[int, int, int] = (240, 120, 160),
+) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format=image_format)
+    return buffer.getvalue()
+
+
+def make_settings(
+    *,
+    max_upload_bytes: int = 50 * 1024 * 1024,
+    webp_max_edge: int = 2560,
+    webp_quality: int = 82,
+    jpeg_quality: int = 92,
+) -> Settings:
+    return Settings(
+        r2_account_id="account",
+        r2_access_key_id="access",
+        r2_secret_access_key="secret",
+        r2_bucket_name="bucket",
+        auth_password="pw",
+        session_secret_key="session-secret",
+        max_upload_bytes=max_upload_bytes,
+        webp_max_edge=webp_max_edge,
+        webp_quality=webp_quality,
+        jpeg_quality=jpeg_quality,
+    )

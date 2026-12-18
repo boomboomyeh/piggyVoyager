@@ -1,20 +1,27 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import UUID, uuid4
 
+from app.config import Settings
 from app.domain.album import Album
+from app.domain.image_format import ImageFormat, validate_upload
 from app.domain.photo import Photo
 from app.service.protocols.metadata_repository import MetadataRepositoryProtocol
 from app.service.protocols.photo_storage import PhotoStorageProtocol
 
 logger = logging.getLogger(__name__)
 
+_KEY_FIELDS = {
+    "original": "r2_key",
+    "webp": "webp_key",
+    "jpeg": "jpeg_key",
+}
+
 
 class PhotoService:
-    """Orchestrates photo upload and retrieval across storage and the metadata index."""
+    """Orchestrates photo upload, retrieval, conversion enqueue and deletion."""
 
     def __init__(
         self,
@@ -22,26 +29,30 @@ class PhotoService:
         storage: PhotoStorageProtocol,
         repository: MetadataRepositoryProtocol,
         lock: asyncio.Lock,
+        settings: Settings,
+        conversion_scheduler: Callable[[UUID], None] | None = None,
     ) -> None:
         self._album = album
         self._storage = storage
         self._repository = repository
         self._lock = lock
+        self._settings = settings
+        self._conversion_scheduler = conversion_scheduler
 
     async def upload(
         self,
         content: bytes,
         filename: str,
-        content_type: str,
         taken_at: datetime | None = None,
         location: str | None = None,
         tags: list[str] | None = None,
         caption: str = "",
     ) -> Photo:
-        """Store a photo binary in R2 and append its metadata to the index."""
+        """Validate and store a photo binary, append metadata, and enqueue conversion."""
+        image_format = validate_upload(content, self._settings.max_upload_bytes)
         photo_id = uuid4()
-        r2_key = _build_r2_key(photo_id, filename, taken_at)
-        await self._storage.put_photo(r2_key, content, content_type)
+        r2_key = _build_r2_key(photo_id, taken_at, image_format)
+        await self._storage.put_photo(r2_key, content, image_format.content_type)
         photo = Photo(
             id=photo_id,
             r2_key=r2_key,
@@ -50,6 +61,7 @@ class PhotoService:
             location=location,
             tags=tags or [],
             caption=caption,
+            processing_status="pending",
         )
         async with self._lock:
             self._album.add(photo)
@@ -62,19 +74,27 @@ class PhotoService:
                 except Exception:
                     logger.warning("Failed to delete orphan photo object %s", r2_key)
                 raise
+        if self._conversion_scheduler is not None:
+            self._conversion_scheduler(photo.id)
         return photo
 
     def get(self, photo_id: UUID) -> Photo | None:
         return self._album.get(photo_id)
 
-    async def get_content(self, photo_id: UUID) -> tuple[AsyncIterator[bytes], str] | None:
+    async def get_content(
+        self,
+        photo_id: UUID,
+        variant: str = "original",
+    ) -> tuple[AsyncIterator[bytes], str] | None:
         photo = self._album.get(photo_id)
         if photo is None:
             return None
-        return await self._storage.get_photo(photo.r2_key)
+        key = getattr(photo, _KEY_FIELDS[variant])
+        if key is None:
+            return None
+        return await self._storage.get_photo(key)
 
 
-def _build_r2_key(photo_id: UUID, filename: str, taken_at: datetime | None) -> str:
+def _build_r2_key(photo_id: UUID, taken_at: datetime | None, image_format: ImageFormat) -> str:
     timestamp = taken_at or datetime.now(UTC)
-    ext = Path(filename).suffix or ".jpg"
-    return f"photos/{timestamp.year:04d}/{timestamp.month:02d}/{photo_id}{ext}"
+    return f"photos/{timestamp.year:04d}/{timestamp.month:02d}/{photo_id}.{image_format.extension}"
