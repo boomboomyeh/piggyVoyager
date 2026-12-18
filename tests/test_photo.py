@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
@@ -25,3 +26,13 @@ def test_photo_is_frozen() -> None:
 def test_photo_rejects_missing_required() -> None:
     with pytest.raises(ValidationError):
         Photo(r2_key="k", filename="f.jpg")  # type: ignore[call-arg]
+
+
+def test_photo_rejects_naive_taken_at() -> None:
+    with pytest.raises(ValidationError):
+        Photo(
+            id=uuid4(),
+            r2_key="k",
+            filename="f.jpg",
+            taken_at=datetime(2024, 8, 1),
+        )

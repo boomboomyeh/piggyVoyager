@@ -1,6 +1,6 @@
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
+
+from app.domain.datetime_types import AwareDatetime
 
 
 class SearchQuery(BaseModel):
@@ -10,5 +10,5 @@ class SearchQuery(BaseModel):
 
     keyword: str | None = None
     location: str | None = None
-    start: datetime | None = None
-    end: datetime | None = None
+    start: AwareDatetime | None = None
+    end: AwareDatetime | None = None

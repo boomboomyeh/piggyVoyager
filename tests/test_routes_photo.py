@@ -58,3 +58,48 @@ def test_get_missing_photo_returns_404(client: TestClient) -> None:
     resp = client.get("/api/photos/12345678-1234-5678-1234-567812345678")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "not_found"
+
+
+def test_list_photos_rejects_naive_start(client: TestClient) -> None:
+    _login(client)
+    resp = client.get("/api/photos", params={"start": "2024-08-01T00:00:00"})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "validation_error"
+
+
+def test_upload_rejects_naive_taken_at(client: TestClient) -> None:
+    _login(client)
+    resp = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", b"imgdata", "image/jpeg")},
+        data={"taken_at": "2024-08-01T00:00:00"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "validation_error"
+
+
+def test_upload_and_search_with_taken_at_location_and_range(client: TestClient) -> None:
+    _login(client)
+    client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", b"imgdata", "image/jpeg")},
+        data={
+            "taken_at": "2024-08-10T10:00:00+09:00",
+            "location": "Tokyo",
+            "caption": "ramen",
+        },
+    )
+    client.post(
+        "/api/photos",
+        files={"file": ("b.jpg", b"imgdata", "image/jpeg")},
+        data={"taken_at": "2024-09-10T10:00:00+09:00", "location": "Kyoto"},
+    )
+    by_location = client.get("/api/photos", params={"location": "tokyo"}).json()["data"]
+    assert len(by_location) == 1
+    assert by_location[0]["location"] == "Tokyo"
+    by_range = client.get(
+        "/api/photos",
+        params={"start": "2024-08-01T00:00:00Z", "end": "2024-08-31T23:59:59Z"},
+    ).json()["data"]
+    assert len(by_range) == 1
+    assert by_range[0]["location"] == "Tokyo"

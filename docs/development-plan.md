@@ -29,7 +29,7 @@
 | M5 | 首次上线：Dockerfile + Cloudflare Workers/Containers | ✅ 已完成 | 2026-09-29 首次部署，2026-12-18 修复线上登录 500 |
 | M6 | 双环境与 CI/CD：production/test、自定义域名、GitHub Actions、分支保护 | ✅ 已完成 | 2026-12-18 |
 | M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | ✅ 已完成 | 2026-12-18 经 PR #3 → `develop`、PR #4 → `main` 发布上线 |
-| M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ⏳ 待开始 | 分支 `feat/backlog-fixes`，详细任务拆解待确认 |
+| M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | 🔄 进行中 | 分支 `feat/backlog-fixes`，范围含全部 7 项 |
 
 ---
 
@@ -61,7 +61,23 @@
 
 ---
 
-## 待办与已知问题（Backlog / M8 候选范围）
+## M8 待办修复与工程加固（当前分支 `feat/backlog-fixes`）
+
+已确认的实现选择：naive datetime 拒绝并返回 422；上传索引保存失败时回滚内存并删除 R2 照片；前端采用页码分页；范围包含全部 7 项。
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 8.1 | 时间时区校验：naive datetime 拒绝（422），补 UT | ✅ 已完成 | 新增领域类型 `AwareDatetime`（`Photo.taken_at`、`SearchQuery.start/end`、接口 Query/Form 共用）；naive 输入返回 422；补 Query/上传/搜索 UT |
+| 8.2 | 统一错误格式：Starlette 404/405 与未捕获 500 统一 JSON | ⏳ 待办 | - |
+| 8.3 | 索引 `version` 校验 | ⏳ 待办 | - |
+| 8.4 | 上传一致性：索引保存失败回滚内存并删除 R2 照片 | ⏳ 待办 | - |
+| 8.5 | AlbumService 统一列表/分页职责 | ⏳ 待办 | - |
+| 8.6 | 前端交互与分页：登录错误展示、上传/登出提示、placeholder、页码分页 | ⏳ 待办 | - |
+| 8.7 | 工程配置：依赖拆分与显式 `botocore`、Dockerfile 非 root、CI 增加 TS 检查 | ⏳ 待办 | - |
+
+---
+
+## 待办与已知问题（Backlog）
 
 以下问题来自 2026-12-18 的代码/文档一致性 Review，作为 M8 候选任务池；具体排期与拆解确认后同步到 M8 任务表：
 
