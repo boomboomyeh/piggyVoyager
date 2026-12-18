@@ -3,7 +3,7 @@ from app.service.auth_service import AuthService
 
 
 def _service() -> AuthService:
-    return AuthService(CookieAuth("correct-password", "secret"))
+    return AuthService(CookieAuth("correct-password", "secret", 3600))
 
 
 def test_login_returns_token_for_correct_password() -> None:

@@ -16,7 +16,11 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
     client = R2Client(settings)
     storage = R2PhotoStorage(client)
     repository = R2MetadataRepository(client, settings.metadata_index_key)
-    auth = CookieAuth(settings.auth_password, settings.session_secret_key)
+    auth = CookieAuth(
+        settings.auth_password,
+        settings.session_secret_key,
+        settings.session_max_age_seconds,
+    )
 
     album = await repository.load()
     lock = asyncio.Lock()

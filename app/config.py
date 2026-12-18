@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +15,7 @@ class Settings(BaseSettings):
     metadata_index_key: str = "index.json"
     auth_password: str
     session_secret_key: str
+    session_max_age_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)
     cookie_secure: bool = False
 
     @property
