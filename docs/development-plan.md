@@ -72,7 +72,7 @@
 | 8.3 | 索引 `version` 校验 | ✅ 已完成 | `deserialize_album` 校验 `version == 1`，不匹配/缺失抛 `ValueError`；补 UT |
 | 8.4 | 上传一致性：索引保存失败回滚内存并删除 R2 照片 | ✅ 已完成 | 协议/客户端/存储新增 `delete`/`delete_photo`；`Album.remove`；保存失败时移除内存照片并尽力删除 R2 对象、失败记 warning；补 UT |
 | 8.5 | AlbumService 统一列表/分页职责 | ✅ 已完成 | 新增 `AlbumService.list_photos(query, limit, offset)`，路由改用该方法；补分页 UT |
-| 8.6 | 前端交互与分页：登录错误展示、上传/登出提示、placeholder、页码分页 | ⏳ 待办 | - |
+| 8.6 | 前端交互与分页：登录错误展示、上传/登出提示、placeholder、页码分页 | ✅ 已完成 | `api()` 401 时保留后端 message（登录失败显示「口令错误」）；上传/登出/列表错误提示；搜索 placeholder 改为关键词；新增每页 100 张的上一页/下一页页码分页（多取 1 条判断是否有下一页） |
 | 8.7 | 工程配置：依赖拆分与显式 `botocore`、Dockerfile 非 root、CI 增加 TS 检查 | ⏳ 待办 | - |
 
 ---
@@ -84,11 +84,12 @@
 ### 功能与契约
 - [ ] **naive/aware 时间比较导致 500**：`SearchQuery.start/end` 接受无时区时间，与带时区的 `taken_at` 比较会抛 `TypeError`；需在入口统一 UTC 或拒绝 naive 时间，并补 UT
 - [ ] **统一错误格式未覆盖所有出口**：Starlette 404/405（未知路由、静态文件未命中）与未捕获 500 仍是默认响应；需补充错误处理器与测试
-- [ ] **前端交互**：
-  - 登录失败 401 被前端统一吞为 `unauthorized`，应展示后端 `error.message`
-  - 上传/登出缺少错误提示
-  - 搜索输入框占位符仍提示「地点 / 时间」，当前前端仅支持关键词搜索（`taken_at` 上传与地点/时间筛选未做）
-  - 列表默认 `limit=100`，前端无分页，超过 100 张后无法查看
+- [x] **前端交互**（M8.6 已完成）：
+  - [x] 登录失败 401 展示后端 `error.message`
+  - [x] 上传/登出/列表错误提示
+  - [x] 搜索 placeholder 改为「搜索关键词...」
+  - [x] 列表页码分页（每页 100 张，上一页/下一页）
+  - [ ] 前端地点/时间筛选、`taken_at` 上传留待后续迭代
 - [x] **上传一致性**：索引保存失败时回滚内存并尽力删除已上传 R2 对象（M8.4 已完成）
 - [x] **索引版本校验**：`R2MetadataRepository.deserialize_album` 仅接受 `version: 1`（M8.3 已完成）
 - [x] **AlbumService 职责**：已统一提供 `search()` 与 `list_photos(query, limit, offset)`（M8.5 已完成）

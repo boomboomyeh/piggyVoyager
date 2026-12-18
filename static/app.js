@@ -1,16 +1,24 @@
 const $ = (id) => document.getElementById(id);
+const PAGE_SIZE = 100;
+
+let currentPage = 0;
+let hasNextPage = false;
 
 async function api(path, options = {}) {
   const res = await fetch(path, options);
-  if (res.status === 401) {
-    showLogin();
-    throw new Error("unauthorized");
-  }
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error((body && body.error && body.error.message) || "请求失败");
+    const message = (body && body.error && body.error.message) || "请求失败";
+    if (res.status === 401 && path !== "/api/login") {
+      showLogin();
+    }
+    throw new Error(message);
   }
-  return body.data;
+  return body ? body.data : null;
+}
+
+function setAppError(message) {
+  $("app-error").textContent = message;
 }
 
 function showLogin() {
@@ -21,7 +29,7 @@ function showLogin() {
 function showApp() {
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
-  loadPhotos();
+  loadPhotos(0);
 }
 
 async function login() {
@@ -40,15 +48,45 @@ async function login() {
 }
 
 async function logout() {
-  await api("/api/logout", { method: "POST" });
-  showLogin();
+  setAppError("");
+  try {
+    await api("/api/logout", { method: "POST" });
+    showLogin();
+  } catch (err) {
+    setAppError(err.message);
+  }
 }
 
-async function loadPhotos() {
+function search() {
+  loadPhotos(0);
+}
+
+async function loadPhotos(page = 0) {
   const keyword = $("search-input").value.trim();
-  const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : "";
-  const photos = await api(`/api/photos${query}`);
-  renderPhotos(photos);
+  const params = new URLSearchParams();
+  if (keyword) params.set("keyword", keyword);
+  params.set("limit", String(PAGE_SIZE + 1));
+  params.set("offset", String(page * PAGE_SIZE));
+
+  setAppError("");
+  try {
+    const photos = await api(`/api/photos?${params.toString()}`);
+    currentPage = page;
+    hasNextPage = photos.length > PAGE_SIZE;
+    renderPhotos(photos.slice(0, PAGE_SIZE));
+    renderPagination();
+  } catch (err) {
+    setAppError(err.message);
+  }
+}
+
+function renderPagination() {
+  const pagination = $("pagination");
+  const visible = currentPage > 0 || hasNextPage;
+  pagination.classList.toggle("hidden", !visible);
+  $("page-info").textContent = `第 ${currentPage + 1} 页`;
+  $("prev-page").disabled = currentPage === 0;
+  $("next-page").disabled = !hasNextPage;
 }
 
 function renderPhotos(photos) {
@@ -78,14 +116,20 @@ function renderPhotos(photos) {
 async function upload() {
   const fileInput = $("file");
   if (!fileInput.files.length) return;
+
+  setAppError("");
   const form = new FormData();
   form.append("file", fileInput.files[0]);
   form.append("location", $("location").value);
   form.append("tags", $("tags").value);
   form.append("caption", $("caption").value);
-  await api("/api/photos", { method: "POST", body: form });
-  hideUploadForm();
-  loadPhotos();
+  try {
+    await api("/api/photos", { method: "POST", body: form });
+    hideUploadForm();
+    await loadPhotos(0);
+  } catch (err) {
+    setAppError(err.message);
+  }
 }
 
 function hideUploadForm() {
@@ -101,13 +145,15 @@ $("password").addEventListener("keydown", (e) => {
   if (e.key === "Enter") login();
 });
 $("logout-btn").addEventListener("click", logout);
-$("search-btn").addEventListener("click", loadPhotos);
+$("search-btn").addEventListener("click", search);
 $("search-input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") loadPhotos();
+  if (e.key === "Enter") search();
 });
 $("upload-btn").addEventListener("click", () => $("upload-form").classList.remove("hidden"));
 $("cancel-upload").addEventListener("click", hideUploadForm);
 $("submit-upload").addEventListener("click", upload);
+$("prev-page").addEventListener("click", () => loadPhotos(currentPage - 1));
+$("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));
 
 async function checkSession() {
   try {
