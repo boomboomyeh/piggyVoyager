@@ -2,6 +2,8 @@ import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
+import pytest
+
 from app.domain.album import Album
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
@@ -63,3 +65,27 @@ def test_get_content_returns_binary() -> None:
 def test_get_content_missing_photo_returns_none() -> None:
     service, _ = _service()
     assert asyncio.run(service.get_content(_MISSING_ID)) is None
+
+
+class _FailingRepository:
+    async def load(self) -> Album:
+        return Album()
+
+    async def save(self, _album: Album) -> None:
+        raise RuntimeError("index write failed")
+
+
+def test_upload_rolls_back_album_and_deletes_object_when_index_save_fails() -> None:
+    client = FakeR2Client()
+    album = Album()
+    service = PhotoService(
+        album,
+        R2PhotoStorage(client),
+        _FailingRepository(),  # type: ignore[arg-type]
+        asyncio.Lock(),
+    )
+    with pytest.raises(RuntimeError, match="index write failed"):
+        asyncio.run(service.upload(b"data", "IMG.jpg", "image/jpeg"))
+    assert album.all() == []
+    assert client.objects == {}
+    assert len(client.deleted) == 1

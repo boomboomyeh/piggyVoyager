@@ -70,7 +70,7 @@
 | 8.1 | 时间时区校验：naive datetime 拒绝（422），补 UT | ✅ 已完成 | 新增领域类型 `AwareDatetime`（`Photo.taken_at`、`SearchQuery.start/end`、接口 Query/Form 共用）；naive 输入返回 422；补 Query/上传/搜索 UT |
 | 8.2 | 统一错误格式：Starlette 404/405 与未捕获 500 统一 JSON | ✅ 已完成 | `errors.py` 改注册 StarletteHTTPException（含 405 映射）并增加兜底 500 处理器（记录日志、返回通用错误）；补未知路由/405/500 UT |
 | 8.3 | 索引 `version` 校验 | ✅ 已完成 | `deserialize_album` 校验 `version == 1`，不匹配/缺失抛 `ValueError`；补 UT |
-| 8.4 | 上传一致性：索引保存失败回滚内存并删除 R2 照片 | ⏳ 待办 | - |
+| 8.4 | 上传一致性：索引保存失败回滚内存并删除 R2 照片 | ✅ 已完成 | 协议/客户端/存储新增 `delete`/`delete_photo`；`Album.remove`；保存失败时移除内存照片并尽力删除 R2 对象、失败记 warning；补 UT |
 | 8.5 | AlbumService 统一列表/分页职责 | ⏳ 待办 | - |
 | 8.6 | 前端交互与分页：登录错误展示、上传/登出提示、placeholder、页码分页 | ⏳ 待办 | - |
 | 8.7 | 工程配置：依赖拆分与显式 `botocore`、Dockerfile 非 root、CI 增加 TS 检查 | ⏳ 待办 | - |
@@ -89,7 +89,7 @@
   - 上传/登出缺少错误提示
   - 搜索输入框占位符仍提示「地点 / 时间」，当前前端仅支持关键词搜索（`taken_at` 上传与地点/时间筛选未做）
   - 列表默认 `limit=100`，前端无分页，超过 100 张后无法查看
-- [ ] **上传一致性**：先写 R2 照片再保存索引；索引保存失败会留下孤立对象且内存 Album 已变更，需定义回滚/补偿策略
+- [x] **上传一致性**：索引保存失败时回滚内存并尽力删除已上传 R2 对象（M8.4 已完成）
 - [x] **索引版本校验**：`R2MetadataRepository.deserialize_album` 仅接受 `version: 1`（M8.3 已完成）
 - [ ] **AlbumService 职责**：文档原写“列表/搜索”，实际只暴露 `search()`；列表切片在路由层，如需统一再调整
 

@@ -18,6 +18,9 @@ class Album:
     def add(self, photo: Photo) -> None:
         self._photos[photo.id] = photo
 
+    def remove(self, photo_id: UUID) -> None:
+        self._photos.pop(photo_id, None)
+
     def get(self, photo_id: UUID) -> Photo | None:
         return self._photos.get(photo_id)
 

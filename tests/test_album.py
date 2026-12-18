@@ -40,6 +40,14 @@ def test_get_missing_returns_none() -> None:
     assert album.get(uuid4()) is None
 
 
+def test_remove_photo() -> None:
+    album = Album()
+    photo = _photo()
+    album.add(photo)
+    album.remove(photo.id)
+    assert album.get(photo.id) is None
+
+
 def test_all_sorts_by_taken_at_none_last() -> None:
     older = _photo(taken_at=_dt(2024, 8, 1), filename="old.jpg")
     newer = _photo(taken_at=_dt(2024, 8, 2), filename="new.jpg")

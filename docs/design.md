@@ -91,7 +91,7 @@ Cloudflare R2（照片二进制 + index.json 元数据索引）
 
 ```
 登录：浏览器 → POST /api/login → AuthService → CookieAuth 校验口令/签发签名 Cookie
-上传：浏览器 → POST /api/photos → PhotoService → R2（写照片二进制）→ 锁内更新 Album 并 PUT index.json
+上传：浏览器 → POST /api/photos → PhotoService → R2（写照片二进制）→ 锁内更新 Album 并 PUT index.json（失败则回滚内存并删除照片对象）
 列表：浏览器 → GET /api/photos → AlbumService → 内存 Album 搜索/排序 → 切片返回
 取图：浏览器 → GET /api/photos/{id}/content → PhotoService → R2 get_object → 分块 StreamingResponse
 ```
@@ -193,6 +193,7 @@ piggyVoyager/
 
 - **启动时**：`app/bootstrap.py::bootstrap()` 通过 `MetadataRepositoryProtocol.load()` 从 R2 拉取 `index.json`，反序列化为 `Album` 并注入服务
 - **写入时**：上传成功后，在进程内 `asyncio.Lock` 保护下更新内存 `Album` 并序列化整个 `index.json` PUT 回 R2（R2 单对象 PUT 原子覆盖）
+- **写入失败补偿**：若索引保存失败，从内存 `Album` 回滚该照片并尽力删除已上传的 R2 照片对象（删除失败记录 warning），再抛出原异常
 - **并发**：进程内用同一把 `asyncio.Lock` 串行化索引修改与保存；因索引常驻内存，容器强制单实例
 - **排序**：`Album.all()` 按 `taken_at` 升序返回，`taken_at` 为空的照片排在最后
 

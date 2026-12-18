@@ -26,3 +26,12 @@ def test_put_photo_stores_content() -> None:
     asyncio.run(storage.put_photo("k", b"data", "image/jpeg"))
     assert client.objects["k"] == (b"data", "image/jpeg")
     assert client.puts == [("k", b"data", "image/jpeg")]
+
+
+def test_delete_photo_removes_content() -> None:
+    client = FakeR2Client()
+    client.objects["k"] = (b"data", "image/jpeg")
+    storage = R2PhotoStorage(client)
+    asyncio.run(storage.delete_photo("k"))
+    assert "k" not in client.objects
+    assert client.deleted == ["k"]

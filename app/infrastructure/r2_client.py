@@ -26,6 +26,10 @@ class R2Client:
                 ContentType=content_type,
             )
 
+    async def delete(self, key: str) -> None:
+        async with self._client() as s3:
+            await s3.delete_object(Bucket=self._settings.r2_bucket_name, Key=key)
+
     async def get(self, key: str) -> tuple[bytes, str] | None:
         async with self._client() as s3:
             try:
