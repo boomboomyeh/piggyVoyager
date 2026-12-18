@@ -68,7 +68,7 @@
 | # | 任务 | 状态 | 执行情况 |
 |---|------|------|----------|
 | 8.1 | 时间时区校验：naive datetime 拒绝（422），补 UT | ✅ 已完成 | 新增领域类型 `AwareDatetime`（`Photo.taken_at`、`SearchQuery.start/end`、接口 Query/Form 共用）；naive 输入返回 422；补 Query/上传/搜索 UT |
-| 8.2 | 统一错误格式：Starlette 404/405 与未捕获 500 统一 JSON | ⏳ 待办 | - |
+| 8.2 | 统一错误格式：Starlette 404/405 与未捕获 500 统一 JSON | ✅ 已完成 | `errors.py` 改注册 StarletteHTTPException（含 405 映射）并增加兜底 500 处理器（记录日志、返回通用错误）；补未知路由/405/500 UT |
 | 8.3 | 索引 `version` 校验 | ⏳ 待办 | - |
 | 8.4 | 上传一致性：索引保存失败回滚内存并删除 R2 照片 | ⏳ 待办 | - |
 | 8.5 | AlbumService 统一列表/分页职责 | ⏳ 待办 | - |

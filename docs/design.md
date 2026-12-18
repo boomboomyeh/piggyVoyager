@@ -255,8 +255,9 @@ piggyVoyager/
 
 - 成功响应：`{"data": ...}`
 - 业务/校验错误：`{"error": {"code": "...", "message": "..."}}`
-  - 状态码映射：401 → `unauthorized`，404 → `not_found`，422 → `validation_error`，其他 HTTPException → `error`
-- 说明：当前统一错误处理器覆盖 `HTTPException` 与请求校验错误；未捕获的 500 及框架默认的 404/405（未知路由、静态文件未命中）尚未统一封装，已列入 `docs/development-plan.md` 待办
+  - 状态码映射：401 → `unauthorized`，404 → `not_found`，405 → `method_not_allowed`，422 → `validation_error`，其他 HTTPException → `error`
+  - 未捕获异常统一返回 500：`{"error": {"code": "internal_error", "message": "服务器内部错误"}}`（堆栈只记录在服务端日志）
+- 统一错误处理器覆盖 FastAPI/Starlette `HTTPException`（含未知路由 404、方法不允许 405）、请求校验错误与兜底 500
 
 ---
 

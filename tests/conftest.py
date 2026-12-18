@@ -43,4 +43,4 @@ def client() -> TestClient:
     )
     app.state.album_service = AlbumService(album)
     app.state.auth_service = AuthService(CookieAuth(AUTH_PASSWORD, "session-secret", 3600))
-    return TestClient(app)
+    return TestClient(app, raise_server_exceptions=False)
