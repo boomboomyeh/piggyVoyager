@@ -12,8 +12,9 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/album-enhancements`（基于 `develop`，M9 相册功能优化已完成，待 push/PR/测试环境验证）
-- 最近发布：M8 已合并 `develop`（`2ec2246`）并在测试环境验证；`main` 仍为 `18c5b89`（M7），M8 与 M9 一起择机发布生产
+- 当前开发分支：`develop`（M9 已通过 PR #6 合并，`342cc07`）
+- 最近发布：M8 + M9 已部署测试环境；`main` 仍为 `18c5b89`（M7），M8 与 M9 一起择机发布生产
+- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状）
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 95 passed）、`npx tsc --noEmit`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）
 
@@ -99,6 +100,40 @@
 | 9.4 | 删除能力：单个/批量删除接口 + 前端勾选确认 + R2 全对象清理 + 转换竞态处理；补 UT | ✅ 已完成 | `PhotoService.delete_photos` 锁内移除元数据并保存、锁外清理原图与派生对象（失败记 warning，保存失败回滚内存）；新增 `DELETE /api/photos/{id}` 与 `POST /api/photos/batch-delete`；前端勾选/全选、单张与批量删除确认；转换 worker 写回前检查照片存在性并在删除竞态时清理产物；补 UT |
 | 9.5 | 批量下载：流式 ZIP 接口（格式选择与回退、文件名去重）+ 前端勾选与格式选择；补测试 | ✅ 已完成 | 新增 `photo_archive.py`（ZIP 内文件名按格式转换并去重、webp/jpeg 缺失时回退原图、标准库 `zipfile` 写不可 seek 流）+ `POST /api/photos/download`；前端批量下载栏统一格式选择（原图/WebP/标准 JPEG）并下载 ZIP；补 UT |
 | 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ✅ 已完成 | `design.md`、`deploy.md`、`README.md`、`CLAUDE.md` 同步 M9 结构/功能/依赖；全量 ruff/format/mypy/pytest（95 passed）/tsc 通过；Docker 镜像构建验证 Linux 依赖；测试环境验证待合并后执行 |
+
+---
+
+## M10 前端体验与传输链路优化（待规划）
+
+用户反馈与需求记录（2026-12-18，M9 测试环境验证后）：
+
+1. **前端只加载 WebP；下载时才选择格式（可多选，默认原图）**
+   - 前端展示只使用 WebP 文件，不再回退加载原始大图
+   - 下载格式在下载时选择，支持多选（待确认多选语义：一次下载多个格式版本，还是按批次/每张选择），默认原图
+   - 非 CR2 格式：选择「原图」或「CR2 对应格式」都只下载原图；标准 JPEG 仅 CR2 有独立产物
+   - **明确不做旧照片回填**：历史照片（M9 前上传）不需要回填 WebP，不做启动自动重处理或数据迁移，仅新上传照片生成 WebP
+2. **区分缩略图与浏览图（不同 WebP 分辨率）**
+   - 网格列表使用缩略图 WebP（例如长边 400–512，质量降低），减少首屏加载数据量
+   - 点击放大/查看详情时再加载浏览图 WebP（例如长边 2048–2560），必要时懒加载
+   - `Photo` 元数据需新增缩略图 key（如 `thumb_key` 或 `webp_thumb_key`），转换管线生成两级 WebP，前端卡片使用缩略图、预览层使用浏览图
+3. **上传/下载绕过容器中转：后端只负责签名，前端直连 R2**
+   - 现状：上传经浏览器 → Worker → Container → R2；下载经 Container 读 R2 后回传，占用容器带宽且慢
+   - 调研结论（Cloudflare R2 官方文档）：
+     - R2 支持 S3 **Presigned URL**：`GET` / `HEAD` / `PUT` / `DELETE`，有效期 1 秒–7 天，由服务端用 S3 SDK（`aioboto3`）本地签名，无需与 R2 通信；**不支持 presigned POST 表单上传**
+     - 浏览器直连必须配置 **Bucket CORS**：`AllowedOrigins` 为 `https://piggyvoyager.app`、`https://test.piggyvoyager.app`（本地可加 localhost），`AllowedMethods` 按需 `PUT/GET/HEAD`，`AllowedHeaders` 包含 `Content-Type`，可 `ExposeHeaders: ETag`；presigned URL 仅支持 S3 API 域名 `https://<account_id>.r2.cloudflarestorage.com`，不能配合自定义域名使用
+     - 直传推荐流程：前端先请求后端鉴权后的 `presign` 接口（校验元数据/大小/Content-Type）→ 后端生成指定 key 的 presigned PUT URL（签名可绑定 `Content-Type`）→ 前端 `PUT` 直传 R2 → 前端调用确认接口写入照片元数据并触发异步转换；后端确认时可 HEAD 校验大小、读取文件头魔数校验格式
+     - 限制：presigned PUT 无法像 POST policy 那样强制 `content-length-range`，需在确认阶段校验 `HEAD Content-Length` 并删除超限/非法对象（credential 仅两人使用，风险可控）；过期 URL 返回 403 `ExpiredRequest` 且不带 CORS 响应头
+     - 下载：后端按请求返回各照片/格式的 presigned GET URL（可设置 `response-content-disposition` 文件名），前端直接下载或用 `fetch` 获取后在前端打包 ZIP（如 `fflate`）；这样彻底使用前端带宽与 R2 边缘网络
+     - 展示图性能：列表接口可直接返回 thumb/display WebP 的 presigned GET URL 让 `<img>` 直连 R2；注意 presigned URL 每次签名变化会影响浏览器缓存命中，可设置较长 TTL 或使用稳定签名窗口策略
+     - 需配置：两个 R2 桶（生产/测试）添加 CORS 策略；后端新增 presigned URL 生成能力（R2Client 基于 aioboto3 `generate_presigned_url`）；上传/确认/转换流程改造与测试
+4. **R2 JSON 索引与 `list_photos` 类型筛选（调研/决策记录，暂不开发）**
+   - 结论：R2 是对象存储，技术上可以存放任意多个 JSON 对象（如按年份分片、轻量列表索引 + 详情索引），但当前项目只维护单个 `index.json`（`METADATA_INDEX_KEY`），暂无多索引实现
+   - 当前阶段不引入多索引/D1：`list_photos` 慢的瓶颈是图片经容器中转和大分辨率资源，不是 JSON 索引；内存 `Album` 过滤数千张照片成本极低，多索引只会增加同步与一致性成本
+   - 后续若要支持类型筛选，建议在单索引模型上扩展（不新增 R2 索引对象）：
+     - `Photo` 增加 `source_format`（`jpeg/png/webp/cr2/heif`），上传时持久化；旧照片无此字段，是否从文件名推断或标记 `unknown` 待定
+     - `SearchQuery` / `Album.search` 支持 `format`（可选 `processing_status`）过滤，`GET /api/photos?format=cr2...`，前端增加格式筛选控件
+     - 配合 M10 的缩略图/浏览图两级 WebP + presigned URL 直连 R2 提升前端访问速度
+   - 未来拆分索引的触发条件：照片达到数万张、单文件加载/每次 PUT 序列化成为瓶颈、或需要多实例/复杂查询时，再通过 `MetadataRepositoryProtocol` 替换为分片索引或 D1
 
 ---
 
