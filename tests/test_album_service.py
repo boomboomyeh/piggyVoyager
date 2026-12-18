@@ -15,3 +15,13 @@ def test_search_delegates_to_album() -> None:
     service = AlbumService(album)
     query = SearchQuery(keyword="IMG")
     assert service.search(query) == album.search(query)
+
+
+def test_list_photos_paginates() -> None:
+    photos = [
+        Photo(id=UUID(f"12345678-1234-5678-1234-56781234567{i}"), r2_key="k", filename=f"{i}.jpg")
+        for i in range(5)
+    ]
+    service = AlbumService(Album(photos))
+    page = service.list_photos(SearchQuery(), limit=2, offset=1)
+    assert len(page) == 2
