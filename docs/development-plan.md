@@ -12,9 +12,10 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/backlog-fixes`（基于 `develop`，用于 Backlog 待办开发）
-- 最近发布：PR #4 `develop → main`（merge commit `18c5b89`），M7 已上线生产；release tag 暂未打
+- 当前开发分支：`feat/album-enhancements`（基于 `develop`，用于 M9 相册功能优化）
+- 最近发布：M8 已合并 `develop`（`2ec2246`）并在测试环境验证；`main` 仍为 `18c5b89`（M7），M8 与 M9 一起择机发布生产
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 67 passed）、`npx tsc --noEmit`
+- 本地环境已安装待接入依赖：`Pillow==13.0.0`、`rawpy==0.28.0`、`pillow-heif==1.9.0`（`numpy==2.5.5` 为 rawpy 依赖）；进入 9.1 时锁定到 `requirements.txt`
 
 ---
 
@@ -29,7 +30,8 @@
 | M5 | 首次上线：Dockerfile + Cloudflare Workers/Containers | ✅ 已完成 | 2026-09-29 首次部署，2026-12-18 修复线上登录 500 |
 | M6 | 双环境与 CI/CD：production/test、自定义域名、GitHub Actions、分支保护 | ✅ 已完成 | 2026-12-18 |
 | M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | ✅ 已完成 | 2026-12-18 经 PR #3 → `develop`、PR #4 → `main` 发布上线 |
-| M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ✅ 已完成 | 分支 `feat/backlog-fixes`，全部 7 项完成，待合并发布 |
+| M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ✅ 已完成 | 2026-12-18 合并 `develop`（`2ec2246`）并在测试环境验证 |
+| M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | 🔄 规划确认中 | 分支 `feat/album-enhancements`，设计已写入 `docs/design.md` |
 
 ---
 
@@ -77,6 +79,29 @@
 
 ---
 
+## M9 相册功能优化（当前分支 `feat/album-enhancements`）
+
+已确认的规格与实现选择（详见 `docs/design.md`）：
+
+- 上传白名单：`jpg/jpeg/png/webp/cr2/heif(heic)`，单文件最大 50MB，后端按魔数校验
+- 转换产物：保留原图；所有照片异步生成 WebP 预览（长边 ≤ 2560）；CR2 额外生成全尺寸 JPEG；旧照片默认 `ready`、前端回退原图
+- 异步转换：容器内单 worker 队列 + `asyncio.to_thread`；状态 `pending/processing/ready/failed`；启动时恢复未完成任务
+- 批量上传：后端 `POST /api/photos/batch` 多文件 + 前端按总大小自动分批（避开 Cloudflare ~100MB 请求上限）
+- 批量下载：`POST /api/photos/download` 流式 ZIP；整批统一选 `original/webp/jpeg`；普通照片无标准 JPEG 时回退原图
+- 删除：单个 `DELETE /api/photos/{id}` + 批量 `POST /api/photos/batch-delete`，前端勾选删除，清理元数据与全部 R2 对象
+- 元数据存储：继续使用 R2 `index.json`（不引入 D1；D1/分片评估阈值记入后续迭代）
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 9.1 | 依赖锁定与基础模型：锁定 Pillow/rawpy/pillow-heif 版本；`Settings` 上传/转换参数；`Photo` 增加派生 key 与状态字段；存储协议补原图字节读取 | ⏳ 待办 | - |
+| 9.2 | 上传校验 + 异步转换管线：魔数校验器；Pillow/rawpy/pillow-heif 转换器；ConversionService 队列/worker/启动恢复；`content?variant=`；补 UT | ⏳ 待办 | - |
+| 9.3 | 批量上传：`POST /api/photos/batch`（逐文件结果）+ 前端多选、预检、自动分批、处理中轮询；补 UT | ⏳ 待办 | - |
+| 9.4 | 删除能力：单个/批量删除接口 + 前端勾选确认 + R2 全对象清理 + 转换竞态处理；补 UT | ⏳ 待办 | - |
+| 9.5 | 批量下载：流式 ZIP 接口（格式选择与回退、文件名去重）+ 前端勾选与格式选择；补测试 | ⏳ 待办 | - |
+| 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ⏳ 待办 | - |
+
+---
+
 ## 待办与已知问题（Backlog）
 
 以下问题来自 2026-12-18 的代码/文档一致性 Review，作为 M8 候选任务池；具体排期与拆解确认后同步到 M8 任务表：
@@ -108,5 +133,7 @@
 - 元数据编辑
 - 相册分组
 - 批量导入
-- 前端地点/时间筛选、时间字段上传、分页加载
+- 前端地点/时间筛选、时间字段上传
 - 回滚流程完善（release tag 规范、`workflow_dispatch inputs.ref` 使用文档化）
+- 元数据存储评估：当照片达到数万张、需要多实例或复杂关系查询时，通过 `MetadataRepositoryProtocol` 迁移 D1 或按年份分片 `index.json`
+- 图片格式扩展：Live Photo（HEIC/JPEG + MOV）、ProRAW DNG、GIF 动图等按需评估
