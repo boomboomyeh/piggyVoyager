@@ -6,7 +6,7 @@ from app.domain.album import Album
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
 from app.service.photo_service import PhotoService
-from tests.helpers import FakeR2Client
+from tests.helpers import FakeR2Client, collect_stream
 
 _MISSING_ID = UUID("12345678-1234-5678-1234-567812345678")
 
@@ -53,7 +53,11 @@ def test_get_missing_returns_none() -> None:
 def test_get_content_returns_binary() -> None:
     service, _ = _service()
     photo = asyncio.run(service.upload(b"data", "IMG.jpg", "image/jpeg"))
-    assert asyncio.run(service.get_content(photo.id)) == (b"data", "image/jpeg")
+    result = asyncio.run(service.get_content(photo.id))
+    assert result is not None
+    stream, content_type = result
+    assert content_type == "image/jpeg"
+    assert asyncio.run(collect_stream(stream)) == b"data"
 
 
 def test_get_content_missing_photo_returns_none() -> None:
