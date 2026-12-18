@@ -1,41 +1,56 @@
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
 
+from app.config import Settings
 from app.domain.album import Album
+from app.domain.image_format import ImageTooLargeError, UnsupportedImageFormatError
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
 from app.service.photo_service import PhotoService
-from tests.helpers import FakeR2Client, collect_stream
+from tests.helpers import FakeR2Client, collect_stream, make_image_bytes, make_settings
 
 _MISSING_ID = UUID("12345678-1234-5678-1234-567812345678")
 
 
-def _service() -> tuple[PhotoService, FakeR2Client]:
+def _service(
+    settings: Settings | None = None,
+    scheduler: Callable[[UUID], None] | None = None,
+) -> tuple[PhotoService, FakeR2Client]:
     client = FakeR2Client()
     album = Album()
+    active_settings = settings or make_settings()
     service = PhotoService(
         album,
         R2PhotoStorage(client),
         R2MetadataRepository(client, "index.json"),
         asyncio.Lock(),
+        active_settings,
+        scheduler,
     )
     return service, client
 
 
 def test_upload_persists_binary_and_metadata() -> None:
     service, client = _service()
-    photo = asyncio.run(service.upload(b"data", "IMG.jpg", "image/jpeg"))
-    assert client.objects[photo.r2_key] == (b"data", "image/jpeg")
+    image = make_image_bytes()
+    photo = asyncio.run(service.upload(image, "IMG.jpg"))
+    assert client.objects[photo.r2_key] == (image, "image/jpeg")
     assert service.get(photo.id) == photo
+    assert photo.processing_status == "pending"
 
 
 def test_upload_builds_key_from_taken_at() -> None:
     service, _ = _service()
     photo = asyncio.run(
-        service.upload(b"data", "IMG.jpg", "image/jpeg", taken_at=datetime(2024, 8, 15, tzinfo=UTC))
+        service.upload(
+            make_image_bytes(),
+            "IMG.jpg",
+            taken_at=datetime(2024, 8, 15, tzinfo=UTC),
+        )
     )
     assert photo.r2_key.startswith("photos/2024/08/")
     assert photo.r2_key.endswith(".jpg")
@@ -43,8 +58,29 @@ def test_upload_builds_key_from_taken_at() -> None:
 
 def test_upload_saves_index() -> None:
     service, client = _service()
-    asyncio.run(service.upload(b"data", "IMG.jpg", "image/jpeg"))
+    asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
     assert "index.json" in client.objects
+
+
+def test_upload_rejects_unsupported_format() -> None:
+    service, client = _service()
+    with pytest.raises(UnsupportedImageFormatError):
+        asyncio.run(service.upload(b"not an image", "a.jpg"))
+    assert client.objects == {}
+
+
+def test_upload_rejects_oversized_file() -> None:
+    service, client = _service(make_settings(max_upload_bytes=10))
+    with pytest.raises(ImageTooLargeError):
+        asyncio.run(service.upload(make_image_bytes(), "a.jpg"))
+    assert client.objects == {}
+
+
+def test_upload_notifies_conversion_scheduler() -> None:
+    scheduled: list[UUID] = []
+    service, _ = _service(scheduler=scheduled.append)
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    assert scheduled == [photo.id]
 
 
 def test_get_missing_returns_none() -> None:
@@ -52,14 +88,21 @@ def test_get_missing_returns_none() -> None:
     assert service.get(_MISSING_ID) is None
 
 
-def test_get_content_returns_binary() -> None:
+def test_get_content_returns_original_binary() -> None:
     service, _ = _service()
-    photo = asyncio.run(service.upload(b"data", "IMG.jpg", "image/jpeg"))
+    image = make_image_bytes()
+    photo = asyncio.run(service.upload(image, "IMG.jpg"))
     result = asyncio.run(service.get_content(photo.id))
     assert result is not None
     stream, content_type = result
     assert content_type == "image/jpeg"
-    assert asyncio.run(collect_stream(stream)) == b"data"
+    assert asyncio.run(collect_stream(stream)) == image
+
+
+def test_get_content_missing_variant_returns_none() -> None:
+    service, _ = _service()
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    assert asyncio.run(service.get_content(photo.id, "webp")) is None
 
 
 def test_get_content_missing_photo_returns_none() -> None:
@@ -83,9 +126,10 @@ def test_upload_rolls_back_album_and_deletes_object_when_index_save_fails() -> N
         R2PhotoStorage(client),
         _FailingRepository(),  # type: ignore[arg-type]
         asyncio.Lock(),
+        make_settings(),
     )
     with pytest.raises(RuntimeError, match="index write failed"):
-        asyncio.run(service.upload(b"data", "IMG.jpg", "image/jpeg"))
+        asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
     assert album.all() == []
     assert client.objects == {}
     assert len(client.deleted) == 1

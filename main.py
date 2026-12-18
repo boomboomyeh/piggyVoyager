@@ -18,7 +18,11 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await bootstrap(Settings(), app.state)
-        yield
+        app.state.conversion_service.start()
+        try:
+            yield
+        finally:
+            await app.state.conversion_service.stop()
 
     app = FastAPI(lifespan=lifespan)
     register_error_handlers(app)
