@@ -1,9 +1,12 @@
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.datetime_types import AwareDatetime
+
+ProcessingStatus = Literal["pending", "processing", "ready", "failed"]
 
 
 def _utc_now() -> datetime:
@@ -24,3 +27,7 @@ class Photo(BaseModel):
     caption: str = ""
     created_at: datetime = Field(default_factory=_utc_now)
     updated_at: datetime = Field(default_factory=_utc_now)
+    webp_key: str | None = None
+    jpeg_key: str | None = None
+    processing_status: ProcessingStatus = "ready"
+    processing_error: str | None = None
