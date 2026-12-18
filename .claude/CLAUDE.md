@@ -232,219 +232,194 @@ class MySQLOrderRepository(OrderRepository):  # 低层模块实现抽象
 ```
 ## 四、Protocol-Composition Root-Infrastructure 模式（依赖倒置落地规范）
 
-依赖倒置原则在本项目中的标准落地方式是：**Service 消费 Protocol → Composition Root 注入实现 → Infrastructure 以结构子类型实现 Protocol**。
+依赖倒置原则在本项目中的落地方式是：**Service 消费 Protocol → Composition Root（`app/bootstrap.py`）注入实现 → Infrastructure 以结构子类型实现 Protocol**。
 
-`service/protocols/` 只描述服务层需要基础设施提供什么。API 直接依赖应用服务，并可只读引用领域的值对象、枚举与结果类型；Domain 只包含业务模型与规则；API 和 Domain 都不导入 `service/protocols`。
+- `app/service/protocols/` 只描述应用服务需要基础设施提供什么能力（`PhotoStorageProtocol`、`MetadataRepositoryProtocol`、`AuthProtocol`），只由 Service 消费
+- API 直接依赖应用服务，并可只读引用领域层值对象/模型；Domain 只包含纯业务模型与规则；API 与 Domain 都不导入 `service/protocols`
+- Infrastructure 通过方法签名结构上满足 Protocol，不显式继承
 
 ### 目录结构约定
 
 ```
-app/
-  main.py                 # ASGI 入口：lifespan 持有进程级连接，注册中间件与路由
-  bootstrap.py            # 组合根：导入 Service 与 Infrastructure，创建服务并注入依赖
-  config.py               # Pydantic Settings
-  api/                    # 接口层：路由、请求/响应模型、鉴权，只调用应用服务（可只读引用领域类型）
-    routes/               # auth / admin / knowledge / recall / tenant_config / health
-    schemas/
-  service/                # 应用层：用例类和基础设施能力协议
-    __init__.py           # 应用层包标识，不执行装配
-    protocols/            # 服务层消费、基础设施层实现的能力契约
-      identity.py         # TenantReader / TenantStore / AccountStore ...
-      knowledge.py        # DocumentStore / EntityStore / ClaimStore ...
-      security.py         # TokenCodec / PasswordHasher / SignatureVerifier
-      sms.py              # SmsSender
-    auth/                 # 登录、签发、机器挑战、账号与授权
-    knowledge/            # 投递、抽取、消解、结构化、投影、任务
-    retrieval/            # 查询理解、多路检索、聚合、组装、图扩展
-  domain/                 # 领域层：纯业务模型和值对象，不定义基础设施 Protocol
-  infrastructure/         # 基础设施层：以结构子类型实现 service/protocols 的方法签名
-    db/repositories/      # SqlTenantStore / SqlDocumentStore / SqlTaskStore ...
-    search/ graph/ storage/ redis/ celery/ sms/ security/ llm/ embedding/ rerank/
+piggyVoyager/
+├── main.py                      # FastAPI 入口：lifespan 调用 bootstrap，注册错误处理器、路由与静态文件
+├── app/
+│   ├── bootstrap.py             # 唯一组合根：创建基础设施实现、加载索引并注入服务
+│   ├── config.py                # Pydantic Settings
+│   ├── api/                     # 接口层：路由、认证依赖、错误封装（只调用应用服务）
+│   │   ├── deps.py              # 从 app.state 取服务 + 会话认证依赖
+│   │   ├── errors.py            # 错误响应封装
+│   │   ├── routes_auth.py       # /api/login /api/logout /api/session
+│   │   └── routes_photo.py      # /api/photos 列表/搜索/上传/元数据/取图
+│   ├── service/                 # 应用层：用例编排 + 能力协议
+│   │   ├── __init__.py          # 仅包标识，不装配对象
+│   │   ├── photo_service.py     # PhotoService：上传/元数据/流式取图
+│   │   ├── album_service.py     # AlbumService：搜索
+│   │   ├── auth_service.py      # AuthService：登录/会话校验
+│   │   └── protocols/           # 只被 Service 消费的基础设施能力契约
+│   │       ├── photo_storage.py      # PhotoStorageProtocol
+│   │       ├── metadata_repository.py # MetadataRepositoryProtocol
+│   │       └── auth.py               # AuthProtocol
+│   ├── domain/                  # 领域层：Photo、Album（聚合根/搜索规则）、SearchQuery
+│   └── infrastructure/          # 基础设施层：以结构子类型实现 service/protocols
+│       ├── r2_client.py         # R2 S3 客户端（get / get_stream / put）
+│       ├── r2_photo_storage.py  # PhotoStorageProtocol 实现
+│       ├── r2_metadata_repository.py # MetadataRepositoryProtocol 实现
+│       └── cookie_auth.py       # AuthProtocol 实现
+├── static/                      # 静态前端（index.html / app.js / style.css）
+├── src/index.ts                 # Cloudflare Worker 入口：转发请求到 Container
+├── tests/                       # 单元测试
+├── docs/                        # design.md / deploy.md / development-plan.md
+├── Dockerfile / wrangler.jsonc / package.json / package-lock.json / tsconfig.json
+└── .github/                     # workflows + CODEOWNERS
 ```
 
-`service/protocols/` 是全工程唯一存放基础设施能力 `typing.Protocol` 的目录。协议按**角色**命名，后缀表达该能力的消费方式：
+`service/protocols/` 是全工程唯一存放基础设施能力 `typing.Protocol` 的目录，按现有命名使用 `XxxProtocol` 后缀（如 `PhotoStorageProtocol`）。协议只表达“服务层要求基础设施提供什么能力”，不放入：
 
-| 后缀 | 含义 | 真实例子 |
-|------|------|---------|
-| `XxxStore` | 持久化读写 | `TenantStore`、`DocumentStore`、`ClaimStore`、`TaskStore`、`VerificationCodeStore` |
-| `XxxReader` | 只读查询 | `TenantReader`、`GraphReader` |
-| `XxxWriter` | 只写或替换 | `QueryRecordWriter`、`EntityResolutionWriter`、`ChunkWriter` |
-| 角色名（无后缀） | 单一外部能力 | `SmsSender`、`PasswordHasher`、`TokenCodec`、`SignatureVerifier`、`Reranker`、`ObjectStore`、`TaskDispatcher`、`ServiceProbe` |
-| `XxxProtocol` | 模型或算法调用 | `EmbeddingProtocol`、`ExtractionProtocol`、`QueryUnderstandingProtocol` |
-
-`XxxProtocol` 与角色命名目前并存，属历史风格差异；新增协议优先按角色命名，是否统一整理另行决定。
-
-禁止在该目录定义由 API 消费、由 Service 实现的用例协议。API、Domain 和其他层不得把 `service/protocols` 当作自己的依赖入口。
+- API 调用应用服务所需的用例接口
+- 领域模型/值对象（领域模型使用 Pydantic `BaseModel`）
+- 需要共享实现代码的基类
+- 没有替换需求的普通实现细节
 
 ### 1. Service 消费 Protocol
 
-协议只声明服务层需要的方法签名，不提供实现。
+协议只声明方法签名，不提供实现：
 
 ```python
-# service/protocols/identity.py
+# app/service/protocols/photo_storage.py
+from collections.abc import AsyncIterator
 from typing import Protocol
 
-from app.domain.identity.models import Tenant
 
-
-class TenantReader(Protocol):
-    """Tenant lookup required by delivery and task triggering."""
-
-    async def get(self, tenant_id: int) -> Tenant | None: ...
+class PhotoStorageProtocol(Protocol):
+    async def put_photo(self, key: str, content: bytes, content_type: str) -> None: ...
+    async def get_photo(self, key: str) -> tuple[AsyncIterator[bytes], str] | None: ...
 ```
 
-应用服务通过构造函数依赖该协议：
+应用服务通过构造函数依赖协议（只依赖所需的窄接口）：
 
 ```python
-# service/knowledge/delivery.py
-from app.service.protocols.identity import TenantReader
-
-
-class DeliveryRunner:
+# app/service/photo_service.py
+class PhotoService:
     def __init__(
         self,
-        delivery: DeliveryService,
-        tenants: TenantReader,
-        tasks: TaskStore,
-        dispatcher: TaskDispatcher,
-    ) -> None:
-        self._tenants = tenants
-        ...
-
-    async def _tenant_issue(self, tenant_id: int) -> ValidationIssue | None:
-        tenant = await self._tenants.get(tenant_id)
-        ...
+        album: Album,
+        storage: PhotoStorageProtocol,
+        repository: MetadataRepositoryProtocol,
+        lock: asyncio.Lock,
+    ) -> None: ...
 ```
 
 **关键点**：
 
-- 只有 Service 导入并消费 `service/protocols` 中的能力契约；基础设施仅可引用协议模块内定义的返回数据类型。
-- 服务类只依赖所需的窄接口，不依赖具体 Postgres、OpenSearch、Neo4j、OSS 或短信实现。
-- Protocol 不包含业务编排、默认实现或 HTTP 模型。
+- 只有 Service 导入并消费 `service/protocols` 中的能力契约
+- 服务类不导入任何具体 Infrastructure 实现（如 `R2Client`、`CookieAuth`）
+- Protocol 不包含业务编排、默认实现或 HTTP 模型
 
 ### 2. Infrastructure 实现 Protocol
 
 ```python
-# infrastructure/db/repositories/identity.py
-class SqlTenantStore:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
-        self._sessions = sessions
+# app/infrastructure/r2_photo_storage.py
+class R2PhotoStorage:
+    """结构子类型：满足 PhotoStorageProtocol，但不显式继承。"""
 
-    async def get(self, tenant_id: int) -> Tenant | None:
-        async with self._sessions() as session:
-            row = await session.get(TenantRow, tenant_id)
-            return _to_tenant(row) if row is not None else None
+    def __init__(self, client: R2Client) -> None: ...
+
+    async def put_photo(self, key: str, content: bytes, content_type: str) -> None: ...
+    async def get_photo(self, key: str) -> tuple[AsyncIterator[bytes], str] | None: ...
 ```
 
-基础设施类通过相同方法签名结构上满足协议，不需要显式继承或导入 Protocol，但可以引用协议模块定义的返回数据类型。具体实现可以依赖运行配置、数据库客户端或外部 SDK，但不包含应用用例编排。
+- 基础设施类不显式继承协议，方法签名与协议一致即自动满足
+- 基础设施可依赖配置、客户端 SDK 与领域模型（如 `Album`、`Photo`），但不包含应用用例编排
 
 ### 3. 组合根完成注入
 
-装配逻辑统一放在 `app/bootstrap.py`。组合根位于分层边界之外，可以同时导入应用服务和基础设施实现；Service 层自身不得导入 Infrastructure。
+装配逻辑统一放在 `app/bootstrap.py`：
 
 ```python
 # app/bootstrap.py
-def bootstrap(
-    *,
-    settings: Settings,
-    database: Database,
-    opensearch_client: SearchClient,
-    neo4j_driver: AsyncDriver,
-) -> Services:
-    """Create services and inject their infrastructure dependencies."""
-    sessions = database.session_factory
-    audit = AuditService(SqlAuditStore(sessions))
-    tenants = TenantService(tenants=SqlTenantStore(sessions), audit=audit)
-    ...
-    return Services(tenants=tenants, ...)
+async def bootstrap(settings: Settings, app_state: Any) -> None:
+    """Wire infrastructure, load the metadata index, and inject services onto app_state."""
+    client = R2Client(settings)
+    storage = R2PhotoStorage(client)
+    repository = R2MetadataRepository(client, settings.metadata_index_key)
+    auth = CookieAuth(
+        settings.auth_password,
+        settings.session_secret_key,
+        settings.session_max_age_seconds,
+    )
+
+    album = await repository.load()
+    lock = asyncio.Lock()
+
+    app_state.settings = settings
+    app_state.photo_service = PhotoService(album, storage, repository, lock)
+    app_state.album_service = AlbumService(album)
+    app_state.auth_service = AuthService(auth)
 ```
 
 **组合根约束**：
 
-- `app/bootstrap.py` 只创建对象、选择具体实现并注入依赖，不执行查询、校验或业务逻辑。
-- `service/<name>.py` 只定义应用服务，不定义 `create_<name>()`，也不导入任何 Infrastructure 模块。
-- `service/__init__.py` 只是包标识，不自动发现或装配服务。
-- 所有具体基础设施实现只在组合根中被选择；更换实现只修改组合根。
+- `app/bootstrap.py` 只负责创建对象、选择具体实现、加载初始索引并注入 `app_state`，不执行校验或业务规则
+- `service/<name>.py` 只定义应用服务，不定义 `create_<name>()` 工厂，也不导入任何 Infrastructure 模块
+- `service/__init__.py` 只是包标识，不自动发现或装配服务
+- 所有具体基础设施实现只在 `app/bootstrap.py` 中被选择；更换实现只修改组合根
 
-### 4. 请求级装配
+### 4. 进程级装配（无请求级装配）
 
-进程级连接池在应用 lifespan 中创建与关闭，请求级服务由中间件在每次请求内构建并挂到 `request.state`：
+本项目规模较小，服务是进程级长生命周期对象：`main.py` 的 lifespan 在启动时调用一次 `bootstrap(settings, app.state)`，把 `settings` 与三个服务挂到 `app.state`；请求内通过 `app/api/deps.py` 读取，不引入请求级装配或中间件。
 
 ```python
-# app/main.py
+# main.py
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.database = get_database()
-    app.state.opensearch_client = get_opensearch_client()
-    app.state.neo4j_driver = get_neo4j_driver()
-    ...
-```
-
-```python
-# app/api/middleware.py
-async def service_context_middleware(request: Request, call_next):
-    services = bootstrap(
-        settings=get_settings(),
-        database=request.app.state.database,
-        opensearch_client=request.app.state.opensearch_client,
-        neo4j_driver=request.app.state.neo4j_driver,
-    )
-    request.state.tenants = services.tenants
-    ...
-    try:
-        return await call_next(request)
-    finally:
-        await services.close()
+    await bootstrap(Settings(), app.state)
+    yield
 ```
 
 职责归属：
 
-- **`app/bootstrap.py`** — 唯一组合根，知道应用服务和具体基础设施实现。
-- **`main.py`** — 管理 HTTP 应用与进程生命周期（lifespan、中间件注册、路由挂载），只调用组合根。
-- **`api/middleware.py`** — 每请求调用组合根、挂载服务、请求结束时释放请求级资源，不执行业务逻辑。
-- **`service/`** — 消费用例所需 Protocol，不知道使用了哪种基础设施实现。
+- **`app/bootstrap.py`** — 唯一组合根，知道应用服务和具体基础设施实现
+- **`main.py`** — 管理 HTTP 应用与生命周期（lifespan、路由与静态文件挂载、错误处理器注册），只调用组合根
+- **`app/api/deps.py`** — 从 `app.state` 取服务与 `settings`，提供会话认证依赖，不执行业务逻辑
+- **`service/`** — 消费用例所需 Protocol，不知道使用了哪种基础设施实现
 
 ### 5. API 直接调用应用服务
 
 ```python
-# api/routes/admin.py
-service: TenantService = request.state.tenants
+# app/api/routes_photo.py
+async def get_photo_content(
+    photo_id: UUID,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> StreamingResponse:
+    result = await photos.get_content(photo_id)
+    ...
 ```
 
-API 只知道应用服务公开的方法，不导入 `service/protocols`，也不感知 Postgres、OpenSearch、Neo4j、OSS 等具体实现。API 可以只读引用领域的值对象、枚举与只读结果类型（如 `Role`、`Classification`、`RecallResult`），但不得在接口层实现业务规则或调用领域写操作。
-
-日志等横切能力放在 `app/logging.py`，不属于任何一个 DDD 层；API、Service、Worker 和 Infrastructure 均可直接使用，不计入 Infrastructure 依赖。
+API 只知道应用服务公开的方法，不导入 `service/protocols`，也不感知 `R2Client`、`CookieAuth` 等具体实现。API 可以只读引用领域的值对象/模型（如 `SearchQuery`），但不得在接口层实现业务规则或调用领域写操作。
 
 ### 6. 依赖流向总览
 
 ```
-api/routes/*.py
-  └── 从 request.state 取 TenantService 并调用
+app/api/*.py
+  └── 从 app.state 取 PhotoService / AlbumService / AuthService 并调用
 
-TenantService
-  └── 消费 TenantStore Protocol
+PhotoService / AlbumService / AuthService
+  └── 消费 service/protocols 中的 Protocol（或领域模型 Album）
 
 app/bootstrap.py
-  └── 把 SqlTenantStore 注入 TenantService
+  └── 把 R2PhotoStorage / R2MetadataRepository / CookieAuth 注入应用服务
 
-SqlTenantStore
-  └── 结构上实现 TenantStore 的方法签名
+app/infrastructure/*.py
+  └── 结构上实现对应 Protocol 的方法签名
 ```
 
-替换基础设施实现时，只修改组合根注入的具体对象；应用服务的业务编排和 API 路由不随之改变。
+替换基础设施实现时只修改组合根注入的具体对象；应用服务的业务编排和 API 路由不随之改变。
 
-### 7. Protocol 的适用边界
-
-以下内容不放入 `service/protocols`：
-
-- API 调用应用服务所需的用例接口。
-- 领域实体、值对象、命令和数据结构（协议直接返回或接收的不可变 DTO 除外，如 `CompletionResult`）。
-- 需要共享实现代码的基类。
-- 只在单个函数内部使用、没有替换需求的普通实现细节。
-
-Protocol 只表达“服务层要求基础设施提供什么能力”。协议模块可以定义该能力直接返回或接收的不可变数据类型（如 `CompletionResult`），这类类型属于契约的一部分，不属于共享业务模型。
+---
 
 ## 五、检查清单
+
 在提交代码前，请确认：
 
 □ 是否遵循 DDD 分层架构？核心业务逻辑在领域层？
@@ -457,11 +432,7 @@ Protocol 只表达“服务层要求基础设施提供什么能力”。协议�
 
 □ 接口是否按调用者维度拆分，避免臃肿？
 
-□ 依赖是否通过抽象注入，而非直接实例化？
-
 □ 代码中是否存在“上帝类”或“胖接口”？
-
-□ 新增的子类是否可以无缝替换其父类？
 
 □ 基础设施能力契约是否统一定义在 `service/protocols`，并且只由 Service 消费？
 
@@ -471,40 +442,56 @@ Protocol 只表达“服务层要求基础设施提供什么能力”。协议�
 
 □ Infrastructure 是否以结构子类型实现 Protocol，并保持方法签名一致？
 
-□ Service 层是否完全没有导入 Infrastructure，也没有承担对象装配？
+□ Service 模块与 `service/__init__.py` 是否完全没有导入 Infrastructure，也没有承担对象装配？
 
-□ API 是否只调用应用服务、只读引用领域类型，不直接访问 Infrastructure？（`app/logging.py` 属独立横切模块，允许导入）
+□ API 是否只调用应用服务、只读引用领域类型，不直接访问 Infrastructure？
 
 □ 具体依赖的装配是否只发生在 `app/bootstrap.py` 组合根中？
+
+□ 函数参数与返回值是否标注完整类型？是否使用绝对导入？
+
+---
 
 ## 六、Git 协作与发布流程
 
 本项目保留两个长期分支：
 
-| 分支 | 用途 | 部署环境 |
-|------|------|----------|
-| `develop` | 集成分支、日常开发、测试验证 | 测试 ECS |
-| `main` | 生产发布分支 | 生产 ECS |
+| 分支 | 用途 | 部署环境 | 访问地址 |
+|------|------|----------|----------|
+| `develop` | 集成分支、日常开发、测试验证 | Cloudflare 测试环境 | https://test.piggyvoyager.app |
+| `main` | 生产发布分支 | Cloudflare 生产环境 | https://piggyvoyager.app |
 
-### 1. 分支保护
+部署为 Cloudflare Workers + Containers，配置在 `wrangler.jsonc` 的 `env.test` / `env.production`；部署与资源说明见 `docs/deploy.md`。
 
-`develop`：
+### 1. 分支保护（Ruleset）
 
-- 必须通过 PR，至少 1 个 approval
-- 必需检查：`static-check`、`test`、`journey-test`
+`develop`（Develop Protection）：
+
+- 必须通过 PR，至少 1 个 approval、Code Owner review、解决评论后才可合并
+- 必需检查：`static-check`、`test`
 - Allowed merge methods 仅 **Rebase**
 - 禁止直接 push、force push、删除
 - 不启用 `Require linear history`，通过只允许 rebase 保证新提交线性
 
-`main`：
+`main`（Main Protection）：
 
-- 必须通过 PR，至少 1 个 approval
-- 必需检查同上
+- 必须通过 PR，至少 1 个 approval、Code Owner review、解决评论后才可合并
+- 必需检查：`static-check`、`test`
 - Allowed merge methods 仅 **Merge commit**
 - 禁止直接 push、force push、删除
 - 不启用 `Require linear history`；每个发布保留一个 merge commit 作为发布边界
 
-仓库级设置必须同时允许 merge commit 和 rebase merge。
+`.github/CODEOWNERS`：
+
+- `.github/workflows/` 与 `.github/CODEOWNERS` 必须由 owner（`@boomboomyeh`）review
+- 其他路径依赖 1 个 approval；外部贡献者没有 write 权限，审批必须来自 owner
+
+**单人仓库例外**：两条 ruleset 均配置了 Repository admin always bypass，用于仓库 owner 合并自己的 PR（GitHub 不允许作者 approve 自己的 PR）：
+
+- `develop` 合并：`gh pr merge <号> --rebase --admin`
+- `main` 合并：`gh pr merge <号> --merge --admin`
+
+除合并自己的 PR 外，不得绕过 PR、必需检查或其他保护规则。
 
 ### 2. 日常开发
 
@@ -512,7 +499,7 @@ Protocol 只表达“服务层要求基础设施提供什么能力”。协议�
 
    ```bash
    git fetch origin
-   git checkout -b feature/<issue>/<slug> origin/develop
+   git checkout -b feature/<slug> origin/develop
    ```
 
 2. 小步提交，保持 feature 分支线性。
@@ -524,8 +511,8 @@ Protocol 只表达“服务层要求基础设施提供什么能力”。协议�
    git push --force-with-lease
    ```
 
-4. 向 `develop` 提 PR，review 和检查通过后使用 **Rebase and merge**。
-5. 合并后删除 feature 分支。
+4. 向 `develop` 提 PR，检查通过后使用 **Rebase and merge** 合并（或 admin bypass）。
+5. 合并后删除 feature 分支；push `develop` 自动触发 `CD Test`。
 
 规则：
 
@@ -535,24 +522,21 @@ Protocol 只表达“服务层要求基础设施提供什么能力”。协议�
 
 ### 3. 发布流程
 
-1. `develop` 上的改动自动部署测试环境，完成测试验证。
+1. `develop` 上的改动自动部署测试环境（`cd-test.yml`），完成测试验证。
 2. 从 `develop` 向 `main` 提 PR。
-3. PR 通过 approval 和三项必需检查。
+3. PR 通过必需检查（`static-check`、`test`）。
 4. 使用 **Create a merge commit** 合并，禁止 squash。
-
    - `develop` 是长期分支，squash 会产生新 SHA 和永久历史分叉。
    - 每个发布在 `main` 上形成一个 merge commit，作为发布边界。
-
-5. 在 `main` 上打 release tag，例如 `20261214`，并创建 GitHub Release。
-6. `main` push 触发生产 CD；tag 用于 rollback。
+5. 合并推送 `main` 自动触发 `CD Production`（`cd-prod.yml`），部署生产环境。
+6. 发布后可在 `main` 上打 release tag（例如 `20261218`）作为回滚标记；tag 本身不触发 CD，回滚时在 `CD Production` 手动 `workflow_dispatch` 的 `ref` 输入中填写该 tag 或 commit SHA。
 
 ### 4. Hotfix
 
 1. 从 `main` 创建 hotfix 分支。
-2. 修复后向 `main` 提 PR，使用 **Create a merge commit**。
-3. 打 tag，触发生产 CD。
+2. 修复后向 `main` 提 PR，使用 **Create a merge commit** 合并。
+3. 合并后自动部署生产；按需打 release tag。
 4. 同步到 `develop`：
-
    - 从 `develop` 创建同步分支，cherry-pick hotfix commit；
    - 向 `develop` 提 PR，使用 **Rebase and merge**；
    - 禁止把 `main` merge 进 `develop`，`develop` 只允许 rebase。
@@ -562,9 +546,18 @@ Protocol 只表达“服务层要求基础设施提供什么能力”。协议�
 - 禁止 squash `develop` → `main`。
 - 禁止把 `develop` merge 进 feature 分支；使用 rebase。
 - 禁止直接 push 或 force push `develop` / `main`。
-- 禁止绕过 PR、approval 或必需检查。
+- 禁止在日常开发中绕过 PR、approval 或必需检查（owner 合并自己 PR 的 admin bypass 仅限于合并环节）。
 - 禁止在 `develop` 上制造 merge commit；hotfix 同步使用 cherry-pick + rebase PR。
+- 禁止提交 `.env`、`.env.*`（`.env.example` 除外）、`.dev.vars` 等凭据文件。
 
-### 6. 历史遗留
+### 6. CI/CD 工作流
 
-`develop` 历史上可能存在旧的 merge commit；不需要重写历史。新的保护规则从启用之日起约束后续合并。
+| 工作流 | 触发 | 内容 |
+|--------|------|------|
+| `.github/workflows/ci.yml` | PR 目标 `main` / `develop` | `static-check`（ruff check、ruff format --check、mypy app main.py）+ `test`（pytest） |
+| `.github/workflows/cd-test.yml` | push `develop` / 手动 | `wrangler deploy --env test` |
+| `.github/workflows/cd-prod.yml` | push `main` / 手动 | `wrangler deploy --env production` |
+
+- 必需的 GitHub Secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`
+- Worker Secret（4 个/环境）通过 `wrangler secret put <NAME> --env <production|test>` 管理
+- 本项目目前没有 `journey-test` 或文档构建 job
