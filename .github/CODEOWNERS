@@ -1,0 +1,5 @@
+# CI/CD 工作流必须 owner approve
+.github/workflows/  @boomboomyeh
+
+# CODEOWNERS 自身也必须 owner approve（防止被篡改）
+.github/CODEOWNERS  @boomboomyeh
