@@ -41,6 +41,7 @@ function clearPoll() {
 
 function showLogin() {
   clearPoll();
+  closeLightbox();
   selectedIds.clear();
   currentPhotos = [];
   $("login-view").classList.remove("hidden");
@@ -84,8 +85,10 @@ function search() {
 
 async function loadPhotos(page = 0, preserveSelection = false) {
   const keyword = $("search-input").value.trim();
+  const format = $("format-filter").value;
   const params = new URLSearchParams();
   if (keyword) params.set("keyword", keyword);
+  if (format) params.set("format", format);
   params.set("limit", String(PAGE_SIZE + 1));
   params.set("offset", String(page * PAGE_SIZE));
 
@@ -98,6 +101,9 @@ async function loadPhotos(page = 0, preserveSelection = false) {
     hasNextPage = photos.length > PAGE_SIZE;
     const pagePhotos = photos.slice(0, PAGE_SIZE);
     currentPhotos = pagePhotos;
+    for (const id of Array.from(selectedIds)) {
+      if (!pagePhotos.some((photo) => photo.id === id)) selectedIds.delete(id);
+    }
     renderPhotos(pagePhotos);
     renderPagination();
     updateSelectionBar();
@@ -134,6 +140,7 @@ function renderPhotos(photos) {
 
     const actions = document.createElement("div");
     actions.className = "card-actions";
+    actions.addEventListener("click", (event) => event.stopPropagation());
     const select = document.createElement("input");
     select.type = "checkbox";
     select.className = "photo-select";
@@ -161,14 +168,21 @@ function renderPhotos(photos) {
       placeholder.className = "photo-placeholder failed";
       placeholder.textContent = "转换失败";
       card.appendChild(placeholder);
-    } else {
+    } else if (photo.thumb_url) {
       const img = document.createElement("img");
-      img.src = photo.webp_key
-        ? `/api/photos/${photo.id}/content?variant=webp`
-        : `/api/photos/${photo.id}/content`;
+      img.src = photo.thumb_url;
       img.alt = photo.caption || photo.filename;
       img.loading = "lazy";
+      img.addEventListener("error", () => {
+        img.replaceWith(createPlaceholder("预览加载失败"));
+      });
+      if (photo.display_url) {
+        card.classList.add("clickable");
+        card.addEventListener("click", () => openLightbox(photo));
+      }
       card.appendChild(img);
+    } else {
+      card.appendChild(createPlaceholder("暂无 WebP 预览"));
     }
 
     const caption = document.createElement("figcaption");
@@ -176,6 +190,29 @@ function renderPhotos(photos) {
     card.appendChild(caption);
     grid.appendChild(card);
   }
+}
+
+function createPlaceholder(text) {
+  const placeholder = document.createElement("div");
+  placeholder.className = "photo-placeholder";
+  placeholder.textContent = text;
+  return placeholder;
+}
+
+function openLightbox(photo) {
+  if (!photo.display_url) return;
+  const image = $("lightbox-image");
+  image.src = photo.display_url;
+  image.alt = photo.caption || photo.filename;
+  $("lightbox-caption").textContent = [photo.filename, photo.location, photo.caption]
+    .filter(Boolean)
+    .join(" · ");
+  $("lightbox").classList.remove("hidden");
+}
+
+function closeLightbox() {
+  $("lightbox").classList.add("hidden");
+  $("lightbox-image").src = "";
 }
 
 function updateSelectionBar() {
@@ -238,34 +275,55 @@ async function deleteSelected() {
   }
 }
 
+function selectedDownloadFormats() {
+  const formats = [];
+  if ($("format-original").checked) formats.push("original");
+  if ($("format-webp").checked) formats.push("webp");
+  if ($("format-jpeg").checked) formats.push("jpeg");
+  return formats;
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 async function downloadSelected() {
   const ids = Array.from(selectedIds);
   if (!ids.length) return;
-  const format = $("download-format").value;
+  const formats = selectedDownloadFormats();
+  if (!formats.length) {
+    setAppError("请至少选择一种下载格式");
+    return;
+  }
   setAppError("");
+  setUploadStatus("正在准备下载...");
   try {
-    const res = await fetch("/api/photos/download", {
+    const data = await api("/api/photos/download-links", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids, format }),
+      body: JSON.stringify({ ids, formats }),
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      const message = (body && body.error && body.error.message) || "下载失败";
-      if (res.status === 401) showLogin();
-      throw new Error(message);
+    const files = data.files || [];
+    if (!files.length) throw new Error("没有可下载的照片");
+    const zipEntries = [];
+    for (const file of files) {
+      const res = await fetch(file.url);
+      if (!res.ok) throw new Error(`下载失败：${file.filename}`);
+      const buffer = await res.arrayBuffer();
+      zipEntries.push({ name: file.filename, data: new Uint8Array(buffer) });
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "piggyvoyager-photos.zip";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(createZipBlob(zipEntries), "piggyvoyager-photos.zip");
   } catch (err) {
     setAppError(err.message);
+  } finally {
+    setUploadStatus("");
   }
 }
 
@@ -306,6 +364,68 @@ function validateSelectedFiles(files) {
   return { valid, errors };
 }
 
+async function uploadBatch(files, batchIndex, batchCount, location, tags, caption) {
+  const errors = [];
+  const presign = await api("/api/photos/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      files: files.map((file, index) => ({
+        index,
+        filename: file.name,
+        size: file.size,
+      })),
+    }),
+  });
+  for (const item of presign.errors) {
+    errors.push(`${item.filename}: ${item.message}`);
+  }
+
+  setUploadStatus(`上传中（${batchIndex}/${batchCount} 批）...`);
+  const uploadResults = await Promise.all(
+    presign.items.map(async (item) => {
+      const file = files[item.index];
+      if (!file) return { error: `上传文件缺失` };
+      try {
+        const res = await fetch(item.upload_url, {
+          method: "PUT",
+          headers: item.headers,
+          body: file,
+        });
+        if (!res.ok) return { error: `${file.name}: 上传失败 (${res.status})` };
+        return { item };
+      } catch {
+        return { error: `${file.name}: 上传失败` };
+      }
+    }),
+  );
+  const uploadedItems = [];
+  for (const result of uploadResults) {
+    if (result.error) errors.push(result.error);
+    else uploadedItems.push(result.item);
+  }
+  if (!uploadedItems.length) return { uploadedCount: 0, errors };
+
+  const confirmed = await api("/api/photos/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      items: uploadedItems.map((item) => ({
+        photo_id: item.photo_id,
+        key: item.key,
+        filename: item.filename,
+      })),
+      location,
+      tags,
+      caption,
+    }),
+  });
+  for (const item of confirmed.errors) {
+    errors.push(`${item.filename}: ${item.message}`);
+  }
+  return { uploadedCount: confirmed.photos.length, errors };
+}
+
 async function upload() {
   const fileInput = $("file");
   const files = Array.from(fileInput.files);
@@ -319,20 +439,15 @@ async function upload() {
   }
 
   const batches = splitUploadBatches(valid);
+  const location = $("location").value;
+  const tags = $("tags").value;
+  const caption = $("caption").value;
   let uploadedCount = 0;
   try {
-    for (let i = 0; i < batches.length; i++) {
-      setUploadStatus(`上传中（${i + 1}/${batches.length} 批）...`);
-      const form = new FormData();
-      for (const file of batches[i]) form.append("files", file);
-      form.append("location", $("location").value);
-      form.append("tags", $("tags").value);
-      form.append("caption", $("caption").value);
-      const result = await api("/api/photos/batch", { method: "POST", body: form });
-      uploadedCount += result.photos.length;
-      for (const item of result.errors) {
-        errors.push(`${item.filename}: ${item.message}`);
-      }
+    for (let i = 0; i < batches.length; i += 1) {
+      const result = await uploadBatch(batches[i], i + 1, batches.length, location, tags, caption);
+      uploadedCount += result.uploadedCount;
+      errors.push(...result.errors);
     }
     setUploadStatus("");
     if (errors.length) setAppError(errors.join("；"));
@@ -364,6 +479,7 @@ $("search-btn").addEventListener("click", search);
 $("search-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") search();
 });
+$("format-filter").addEventListener("change", search);
 $("upload-btn").addEventListener("click", () => $("upload-form").classList.remove("hidden"));
 $("cancel-upload").addEventListener("click", hideUploadForm);
 $("submit-upload").addEventListener("click", upload);
@@ -372,6 +488,13 @@ $("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));
 $("select-all").addEventListener("change", toggleSelectAll);
 $("delete-selected").addEventListener("click", deleteSelected);
 $("download-selected").addEventListener("click", downloadSelected);
+$("lightbox-close").addEventListener("click", closeLightbox);
+$("lightbox").addEventListener("click", (event) => {
+  if (event.target === $("lightbox")) closeLightbox();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeLightbox();
+});
 
 async function checkSession() {
   try {
