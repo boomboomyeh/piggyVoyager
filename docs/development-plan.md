@@ -12,10 +12,10 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/album-enhancements`（基于 `develop`，用于 M9 相册功能优化）
+- 当前开发分支：`feat/album-enhancements`（基于 `develop`，M9 相册功能优化已完成，待 push/PR/测试环境验证）
 - 最近发布：M8 已合并 `develop`（`2ec2246`）并在测试环境验证；`main` 仍为 `18c5b89`（M7），M8 与 M9 一起择机发布生产
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 67 passed）、`npx tsc --noEmit`
-- 本地环境已安装待接入依赖：`Pillow==13.0.0`、`rawpy==0.28.0`、`pillow-heif==1.9.0`（`numpy==2.5.5` 为 rawpy 依赖）；进入 9.1 时锁定到 `requirements.txt`
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 95 passed）、`npx tsc --noEmit`
+- 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）
 
 ---
 
@@ -31,7 +31,7 @@
 | M6 | 双环境与 CI/CD：production/test、自定义域名、GitHub Actions、分支保护 | ✅ 已完成 | 2026-12-18 |
 | M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | ✅ 已完成 | 2026-12-18 经 PR #3 → `develop`、PR #4 → `main` 发布上线 |
 | M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ✅ 已完成 | 2026-12-18 合并 `develop`（`2ec2246`）并在测试环境验证 |
-| M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | 🔄 规划确认中 | 分支 `feat/album-enhancements`，设计已写入 `docs/design.md` |
+| M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 在 `feat/album-enhancements` 完成 6 步，95 passed + tsc 通过，待合并测试环境验证 |
 
 ---
 
@@ -98,7 +98,7 @@
 | 9.3 | 批量上传：`POST /api/photos/batch`（逐文件结果）+ 前端多选、预检、自动分批、处理中轮询；补 UT | ✅ 已完成 | 新增批量上传接口（逐文件成功/失败结果）；前端支持 `multiple` 多选、格式/50MB 预检、按 80MB/20 个自动分批、上传状态提示、转换中占位与 3 秒轮询、WebP 预览展示；补 UT |
 | 9.4 | 删除能力：单个/批量删除接口 + 前端勾选确认 + R2 全对象清理 + 转换竞态处理；补 UT | ✅ 已完成 | `PhotoService.delete_photos` 锁内移除元数据并保存、锁外清理原图与派生对象（失败记 warning，保存失败回滚内存）；新增 `DELETE /api/photos/{id}` 与 `POST /api/photos/batch-delete`；前端勾选/全选、单张与批量删除确认；转换 worker 写回前检查照片存在性并在删除竞态时清理产物；补 UT |
 | 9.5 | 批量下载：流式 ZIP 接口（格式选择与回退、文件名去重）+ 前端勾选与格式选择；补测试 | ✅ 已完成 | 新增 `photo_archive.py`（ZIP 内文件名按格式转换并去重、webp/jpeg 缺失时回退原图、标准库 `zipfile` 写不可 seek 流）+ `POST /api/photos/download`；前端批量下载栏统一格式选择（原图/WebP/标准 JPEG）并下载 ZIP；补 UT |
-| 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ⏳ 待办 | - |
+| 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ✅ 已完成 | `design.md`、`deploy.md`、`README.md`、`CLAUDE.md` 同步 M9 结构/功能/依赖；全量 ruff/format/mypy/pytest（95 passed）/tsc 通过；Docker 镜像构建验证 Linux 依赖；测试环境验证待合并后执行 |
 
 ---
 

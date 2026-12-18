@@ -250,21 +250,25 @@ piggyVoyager/
 │   │   ├── deps.py              # 从 app.state 取服务 + 会话认证依赖
 │   │   ├── errors.py            # 错误响应封装
 │   │   ├── routes_auth.py       # /api/login /api/logout /api/session
-│   │   └── routes_photo.py      # /api/photos 列表/搜索/上传/元数据/取图
+│   │   └── routes_photo.py      # /api/photos 列表/搜索/上传/批量/删除/下载/取图
 │   ├── service/                 # 应用层：用例编排 + 能力协议
 │   │   ├── __init__.py          # 仅包标识，不装配对象
-│   │   ├── photo_service.py     # PhotoService：上传/元数据/流式取图
-│   │   ├── album_service.py     # AlbumService：搜索
+│   │   ├── photo_service.py     # PhotoService：上传/校验/元数据/流式取图/删除/下载规划
+│   │   ├── photo_archive.py     # 批量下载条目规划与流式 ZIP 打包
+│   │   ├── conversion_service.py # 异步图片转换队列 / worker / 启动恢复
+│   │   ├── album_service.py     # AlbumService：列表/搜索
 │   │   ├── auth_service.py      # AuthService：登录/会话校验
 │   │   └── protocols/           # 只被 Service 消费的基础设施能力契约
 │   │       ├── photo_storage.py      # PhotoStorageProtocol
 │   │       ├── metadata_repository.py # MetadataRepositoryProtocol
+│   │       ├── image_converter.py    # ImageConverterProtocol（格式转换）
 │   │       └── auth.py               # AuthProtocol
-│   ├── domain/                  # 领域层：Photo、Album（聚合根/搜索规则）、SearchQuery
+│   ├── domain/                  # 领域层：Photo、Album、SearchQuery、AwareDatetime、ImageFormat
 │   └── infrastructure/          # 基础设施层：以结构子类型实现 service/protocols
-│       ├── r2_client.py         # R2 S3 客户端（get / get_stream / put）
+│       ├── r2_client.py         # R2 S3 客户端（get / get_stream / put / delete）
 │       ├── r2_photo_storage.py  # PhotoStorageProtocol 实现
 │       ├── r2_metadata_repository.py # MetadataRepositoryProtocol 实现
+│       ├── pillow_image_converter.py # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
 │       └── cookie_auth.py       # AuthProtocol 实现
 ├── static/                      # 静态前端（index.html / app.js / style.css）
 ├── src/index.ts                 # Cloudflare Worker 入口：转发请求到 Container

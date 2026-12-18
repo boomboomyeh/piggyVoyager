@@ -55,7 +55,7 @@ async def get_photo_content(
 ) -> StreamingResponse:
     result = await photos.get_content(photo_id, variant)
     if result is None:
-        raise HTTPException(status_code=404, detail="照片不存在")
+        raise HTTPException(status_code=404, detail="照片或对应版本不存在")
     chunks, content_type = result
     return StreamingResponse(chunks, media_type=content_type)
 
