@@ -3,7 +3,7 @@ name: CI
 # 部署门禁由 PR 检查承担；main 的 push 由 CD 处理。
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 jobs:
   static-check:
