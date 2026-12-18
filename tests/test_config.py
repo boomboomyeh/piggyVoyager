@@ -17,6 +17,7 @@ def test_settings_loads_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()  # type: ignore[call-arg]
     assert settings.r2_account_id == "acct"
     assert settings.metadata_index_key == "index.json"
+    assert settings.session_max_age_seconds == 7 * 24 * 60 * 60
     assert settings.r2_endpoint == "https://acct.r2.cloudflarestorage.com"
 
 

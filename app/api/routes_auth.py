@@ -27,6 +27,7 @@ async def login(
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
+        max_age=settings.session_max_age_seconds,
         httponly=True,
         samesite="lax",
         secure=settings.cookie_secure,
