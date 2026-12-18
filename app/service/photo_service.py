@@ -1,12 +1,19 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from app.config import Settings
 from app.domain.album import Album
-from app.domain.image_format import ImageFormat, validate_upload
+from app.domain.image_format import (
+    ImageFormat,
+    ImageTooLargeError,
+    detect_image_format,
+    format_from_filename,
+    validate_upload,
+)
 from app.domain.photo import Photo
 from app.service.photo_archive import ArchiveEntry, plan_archive_entries, stream_zip
 from app.service.protocols.metadata_repository import MetadataRepositoryProtocol
@@ -16,9 +23,39 @@ logger = logging.getLogger(__name__)
 
 _KEY_FIELDS = {
     "original": "r2_key",
+    "thumb": "thumb_key",
     "webp": "webp_key",
     "jpeg": "jpeg_key",
 }
+
+_HEADER_PREFIX_BYTES = 32
+
+
+class UploadConfirmationError(ValueError):
+    """Raised when a directly uploaded object fails registration checks."""
+
+
+@dataclass(frozen=True)
+class PresignedUpload:
+    """Presigned PUT information returned for one direct upload file."""
+
+    index: int
+    filename: str
+    photo_id: UUID
+    key: str
+    upload_url: str
+    headers: dict[str, str]
+    expires_in: int
+
+
+@dataclass(frozen=True)
+class UploadError:
+    """Per-file validation error for presign / confirm operations."""
+
+    index: int
+    filename: str
+    code: str
+    message: str
 
 
 class PhotoService:
@@ -104,7 +141,7 @@ class PhotoService:
                     raise
 
         for photo in removed:
-            for key in (photo.r2_key, photo.webp_key, photo.jpeg_key):
+            for key in (photo.r2_key, photo.thumb_key, photo.webp_key, photo.jpeg_key):
                 if key is None:
                     continue
                 try:
@@ -112,6 +149,134 @@ class PhotoService:
                 except Exception:
                     logger.warning("Failed to delete photo object %s", key)
         return [photo.id for photo in removed], missing
+
+    async def presign_uploads(
+        self,
+        files: list[tuple[int, str, int]],
+    ) -> tuple[list[PresignedUpload], list[UploadError]]:
+        """Validate upload metadata and create presigned PUT URLs for direct R2 upload."""
+        expired = self._settings.presigned_url_expires_seconds
+        now = datetime.now(UTC)
+        uploads: list[PresignedUpload] = []
+        errors: list[UploadError] = []
+        for index, filename, size in files:
+            image_format = format_from_filename(filename)
+            if image_format is None:
+                errors.append(
+                    UploadError(
+                        index=index,
+                        filename=filename,
+                        code="validation_error",
+                        message="不支持的图片格式，仅支持 jpg/jpeg/png/webp/cr2/heif",
+                    )
+                )
+                continue
+            if size <= 0:
+                errors.append(
+                    UploadError(
+                        index=index,
+                        filename=filename,
+                        code="validation_error",
+                        message="文件不能为空",
+                    )
+                )
+                continue
+            if size > self._settings.max_upload_bytes:
+                limit_mb = self._settings.max_upload_bytes // (1024 * 1024)
+                errors.append(
+                    UploadError(
+                        index=index,
+                        filename=filename,
+                        code="payload_too_large",
+                        message=f"文件大小超过限制（最大 {limit_mb}MB）",
+                    )
+                )
+                continue
+            photo_id = uuid4()
+            key = f"photos/{now.year:04d}/{now.month:02d}/{photo_id}.{image_format.extension}"
+            upload_url = await self._storage.presign_put(key, image_format.content_type, expired)
+            uploads.append(
+                PresignedUpload(
+                    index=index,
+                    filename=filename,
+                    photo_id=photo_id,
+                    key=key,
+                    upload_url=upload_url,
+                    headers={"Content-Type": image_format.content_type},
+                    expires_in=expired,
+                )
+            )
+        return uploads, errors
+
+    async def confirm_upload(
+        self,
+        photo_id: UUID,
+        key: str,
+        filename: str,
+        *,
+        taken_at: datetime | None = None,
+        location: str | None = None,
+        tags: list[str] | None = None,
+        caption: str = "",
+    ) -> Photo:
+        """Validate an object uploaded directly to R2 and register its metadata."""
+        image_format = format_from_filename(filename)
+        if image_format is None:
+            raise UploadConfirmationError("不支持的图片格式，仅支持 jpg/jpeg/png/webp/cr2/heif")
+        if not _is_expected_key(key, photo_id, image_format):
+            raise UploadConfirmationError("上传对象与照片信息不匹配")
+        if self._album.get(photo_id) is not None:
+            raise UploadConfirmationError("照片已存在")
+
+        head = await self._storage.head_photo(key)
+        if head is None:
+            raise UploadConfirmationError("上传文件不存在")
+        size, _content_type = head
+        if size <= 0:
+            await self._delete_quietly(key)
+            raise UploadConfirmationError("上传文件为空")
+        if size > self._settings.max_upload_bytes:
+            await self._delete_quietly(key)
+            limit_mb = self._settings.max_upload_bytes // (1024 * 1024)
+            raise ImageTooLargeError(f"文件大小超过限制（最大 {limit_mb}MB）")
+
+        prefix = await self._storage.read_photo_prefix(key, _HEADER_PREFIX_BYTES)
+        if prefix is None:
+            raise UploadConfirmationError("上传文件不存在")
+        if detect_image_format(prefix) is not image_format:
+            await self._delete_quietly(key)
+            raise UploadConfirmationError("文件内容与扩展名不匹配")
+
+        photo = Photo(
+            id=photo_id,
+            r2_key=key,
+            filename=filename,
+            taken_at=taken_at,
+            location=location,
+            tags=tags or [],
+            caption=caption,
+            source_format=image_format,
+            processing_status="pending",
+        )
+        async with self._lock:
+            if self._album.get(photo_id) is not None:
+                raise UploadConfirmationError("照片已存在")
+            self._album.add(photo)
+            try:
+                await self._repository.save(self._album)
+            except Exception:
+                self._album.remove(photo_id)
+                await self._delete_quietly(key)
+                raise
+        if self._conversion_scheduler is not None:
+            self._conversion_scheduler(photo.id)
+        return photo
+
+    async def _delete_quietly(self, key: str) -> None:
+        try:
+            await self._storage.delete_photo(key)
+        except Exception:
+            logger.warning("Failed to delete invalid upload object %s", key)
 
     async def get_content(
         self,
@@ -146,3 +311,13 @@ class PhotoService:
 def _build_r2_key(photo_id: UUID, taken_at: datetime | None, image_format: ImageFormat) -> str:
     timestamp = taken_at or datetime.now(UTC)
     return f"photos/{timestamp.year:04d}/{timestamp.month:02d}/{photo_id}.{image_format.extension}"
+
+
+def _is_expected_key(key: str, photo_id: UUID, image_format: ImageFormat) -> bool:
+    parts = key.split("/")
+    if len(parts) != 4 or parts[0] != "photos":
+        return False
+    year, month, object_name = parts[1], parts[2], parts[3]
+    if len(year) != 4 or not year.isdigit() or len(month) != 2 or not month.isdigit():
+        return False
+    return object_name == f"{photo_id}.{image_format.extension}"

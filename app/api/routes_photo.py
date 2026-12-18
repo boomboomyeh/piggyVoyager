@@ -16,7 +16,7 @@ from app.domain.datetime_types import AwareDatetime
 from app.domain.image_format import ImageTooLargeError, UnsupportedImageFormatError
 from app.domain.search_query import SearchQuery
 from app.service.album_service import AlbumService
-from app.service.photo_service import PhotoService
+from app.service.photo_service import PhotoService, UploadConfirmationError
 
 router = APIRouter(prefix="/api/photos", dependencies=[Depends(get_current_session)])
 
@@ -51,7 +51,7 @@ async def get_photo(
 async def get_photo_content(
     photo_id: UUID,
     photos: Annotated[PhotoService, Depends(get_photo_service)],
-    variant: Literal["original", "webp", "jpeg"] = "original",
+    variant: Literal["original", "thumb", "webp", "jpeg"] = "original",
 ) -> StreamingResponse:
     result = await photos.get_content(photo_id, variant)
     if result is None:
@@ -133,6 +133,111 @@ class BatchDeleteRequest(BaseModel):
 class DownloadRequest(BaseModel):
     ids: list[UUID]
     format: Literal["original", "webp", "jpeg"] = "original"
+
+
+class PresignFileRequest(BaseModel):
+    index: int
+    filename: str
+    size: int
+
+
+class PresignRequest(BaseModel):
+    files: list[PresignFileRequest]
+
+
+class ConfirmItem(BaseModel):
+    photo_id: UUID
+    key: str
+    filename: str
+
+
+class ConfirmRequest(BaseModel):
+    items: list[ConfirmItem]
+    taken_at: AwareDatetime | None = None
+    location: str | None = None
+    tags: str | None = None
+    caption: str = ""
+
+
+@router.post("/presign")
+async def presign_uploads(
+    body: PresignRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    if not body.files:
+        raise HTTPException(status_code=422, detail="请至少选择一个文件")
+    uploads, errors = await photos.presign_uploads(
+        [(item.index, item.filename, item.size) for item in body.files]
+    )
+    return {
+        "data": {
+            "items": [
+                {
+                    "index": upload.index,
+                    "filename": upload.filename,
+                    "photo_id": str(upload.photo_id),
+                    "key": upload.key,
+                    "upload_url": upload.upload_url,
+                    "headers": upload.headers,
+                    "expires_in": upload.expires_in,
+                }
+                for upload in uploads
+            ],
+            "errors": [
+                {
+                    "index": error.index,
+                    "filename": error.filename,
+                    "code": error.code,
+                    "message": error.message,
+                }
+                for error in errors
+            ],
+        }
+    }
+
+
+@router.post("/confirm", status_code=201)
+async def confirm_uploads(
+    body: ConfirmRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    if not body.items:
+        raise HTTPException(status_code=422, detail="请至少确认一个文件")
+    tag_list = _split_tags(body.tags)
+    uploaded: list[dict] = []
+    errors: list[dict] = []
+    for item in body.items:
+        try:
+            photo = await photos.confirm_upload(
+                item.photo_id,
+                item.key,
+                item.filename,
+                taken_at=body.taken_at,
+                location=body.location,
+                tags=tag_list,
+                caption=body.caption,
+            )
+        except ImageTooLargeError as exc:
+            errors.append(
+                {
+                    "photo_id": str(item.photo_id),
+                    "filename": item.filename,
+                    "code": "payload_too_large",
+                    "message": str(exc),
+                }
+            )
+        except UploadConfirmationError as exc:
+            errors.append(
+                {
+                    "photo_id": str(item.photo_id),
+                    "filename": item.filename,
+                    "code": "validation_error",
+                    "message": str(exc),
+                }
+            )
+        else:
+            uploaded.append(photo.model_dump(mode="json"))
+    return {"data": {"photos": uploaded, "errors": errors}}
 
 
 @router.post("/download")

@@ -37,6 +37,28 @@ class FakeR2Client(R2Client):
 
         return _chunks(), content_type
 
+    async def read_photo(self, key: str) -> tuple[bytes, str] | None:
+        return self.objects.get(key)
+
+    async def get_prefix(self, key: str, max_bytes: int) -> bytes | None:
+        result = self.objects.get(key)
+        if result is None:
+            return None
+        return result[0][:max_bytes]
+
+    async def head(self, key: str) -> tuple[int, str] | None:
+        result = self.objects.get(key)
+        if result is None:
+            return None
+        content, content_type = result
+        return len(content), content_type
+
+    async def presign_get(self, key: str, expires_in: int) -> str:
+        return f"https://fake-r2.example/{key}?X-Amz-Expires={expires_in}"
+
+    async def presign_put(self, key: str, content_type: str, expires_in: int) -> str:
+        return f"https://fake-r2.example/{key}?upload={content_type}&X-Amz-Expires={expires_in}"
+
 
 async def collect_stream(stream: AsyncIterator[bytes]) -> bytes:
     return b"".join([chunk async for chunk in stream])
