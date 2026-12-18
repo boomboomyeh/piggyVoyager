@@ -35,6 +35,8 @@ class Album:
             results = [p for p in results if _matches_keyword(p, query.keyword)]
         if query.location:
             results = [p for p in results if _matches_location(p, query.location)]
+        if query.source_format is not None:
+            results = [p for p in results if p.source_format == query.source_format]
         if query.start is not None or query.end is not None:
             results = [p for p in results if _in_time_range(p, query)]
         return results

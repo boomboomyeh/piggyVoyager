@@ -233,3 +233,40 @@ def test_confirm_upload_rejects_bad_key_and_missing_object() -> None:
         asyncio.run(service.confirm_upload(uuid4(), upload.key, "IMG.jpg"))
     with pytest.raises(UploadConfirmationError):
         asyncio.run(service.confirm_upload(upload.photo_id, upload.key, "IMG.jpg"))
+
+
+def test_present_photo_attaches_presigned_variant_urls() -> None:
+    service, _ = _service()
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    pending_data = asyncio.run(service.present_photo(photo))
+    assert pending_data["thumb_url"] is None
+    assert pending_data["display_url"] is None
+
+    ready = photo.model_copy(
+        update={
+            "thumb_key": "photos/2024/08/a.thumb.webp",
+            "webp_key": "photos/2024/08/a.webp",
+            "processing_status": "ready",
+        }
+    )
+    service._album.add(ready)  # type: ignore[attr-defined]
+    data = asyncio.run(service.present_photo(ready))
+    assert "photos/2024/08/a.thumb.webp" in data["thumb_url"]
+    assert "photos/2024/08/a.webp" in data["display_url"]
+
+
+def test_create_download_links_resolves_formats() -> None:
+    service, _ = _service()
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    ready = photo.model_copy(
+        update={
+            "webp_key": "photos/2024/08/a.webp",
+            "processing_status": "ready",
+        }
+    )
+    service._album.add(ready)  # type: ignore[attr-defined]
+
+    links = asyncio.run(service.create_download_links([ready.id], ["original", "webp"]))
+    assert len(links) == 2
+    assert links[0].url.startswith("https://fake-r2.example/")
+    assert any(link.url.endswith("?X-Amz-Expires=3600") for link in links)

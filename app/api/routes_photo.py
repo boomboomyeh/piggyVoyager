@@ -13,7 +13,11 @@ from app.api.deps import (
 )
 from app.config import Settings
 from app.domain.datetime_types import AwareDatetime
-from app.domain.image_format import ImageTooLargeError, UnsupportedImageFormatError
+from app.domain.image_format import (
+    ImageFormat,
+    ImageTooLargeError,
+    UnsupportedImageFormatError,
+)
 from app.domain.search_query import SearchQuery
 from app.service.album_service import AlbumService
 from app.service.photo_service import PhotoService, UploadConfirmationError
@@ -24,16 +28,24 @@ router = APIRouter(prefix="/api/photos", dependencies=[Depends(get_current_sessi
 @router.get("")
 async def list_photos(
     album: Annotated[AlbumService, Depends(get_album_service)],
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
     keyword: str | None = None,
     location: str | None = None,
     start: AwareDatetime | None = None,
     end: AwareDatetime | None = None,
+    format: ImageFormat | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> dict:
-    query = SearchQuery(keyword=keyword, location=location, start=start, end=end)
-    photos = album.list_photos(query, limit=limit, offset=offset)
-    return {"data": [photo.model_dump(mode="json") for photo in photos]}
+    query = SearchQuery(
+        keyword=keyword,
+        location=location,
+        start=start,
+        end=end,
+        source_format=format,
+    )
+    matched = album.list_photos(query, limit=limit, offset=offset)
+    return {"data": await photos.present_photos(matched)}
 
 
 @router.get("/{photo_id}")
@@ -44,7 +56,7 @@ async def get_photo(
     photo = photos.get(photo_id)
     if photo is None:
         raise HTTPException(status_code=404, detail="照片不存在")
-    return {"data": photo.model_dump(mode="json")}
+    return {"data": await photos.present_photo(photo)}
 
 
 @router.get("/{photo_id}/content")
@@ -130,9 +142,17 @@ class BatchDeleteRequest(BaseModel):
     ids: list[UUID]
 
 
+DownloadFormat = Literal["original", "webp", "jpeg"]
+
+
 class DownloadRequest(BaseModel):
     ids: list[UUID]
-    format: Literal["original", "webp", "jpeg"] = "original"
+    format: DownloadFormat = "original"
+
+
+class DownloadLinksRequest(BaseModel):
+    ids: list[UUID]
+    formats: list[DownloadFormat] = ["original"]
 
 
 class PresignFileRequest(BaseModel):
@@ -253,6 +273,17 @@ async def download_photos(
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="piggyvoyager-photos.zip"'},
     )
+
+
+@router.post("/download-links")
+async def download_photo_links(
+    body: DownloadLinksRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    links = await photos.create_download_links(body.ids, body.formats or ["original"])
+    if not links:
+        raise HTTPException(status_code=404, detail="没有可下载的照片")
+    return {"data": {"files": [{"filename": link.filename, "url": link.url} for link in links]}}
 
 
 @router.delete("/{photo_id}")

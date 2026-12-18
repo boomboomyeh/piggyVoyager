@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -15,7 +15,12 @@ from app.domain.image_format import (
     validate_upload,
 )
 from app.domain.photo import Photo
-from app.service.photo_archive import ArchiveEntry, plan_archive_entries, stream_zip
+from app.service.photo_archive import (
+    ArchiveEntry,
+    plan_archive_entries,
+    plan_download_entries,
+    stream_zip,
+)
 from app.service.protocols.metadata_repository import MetadataRepositoryProtocol
 from app.service.protocols.photo_storage import PhotoStorageProtocol
 
@@ -56,6 +61,14 @@ class UploadError:
     filename: str
     code: str
     message: str
+
+
+@dataclass(frozen=True)
+class DownloadLink:
+    """Presigned GET link for one downloadable file."""
+
+    filename: str
+    url: str
 
 
 class PhotoService:
@@ -293,11 +306,7 @@ class PhotoService:
 
     def plan_archive(self, photo_ids: list[UUID], archive_format: str) -> list[ArchiveEntry]:
         """Plan ZIP entries for existing photos and the requested download format."""
-        photos = [
-            photo
-            for photo_id in dict.fromkeys(photo_ids)
-            if (photo := self._album.get(photo_id)) is not None
-        ]
+        photos = self._existing_photos(photo_ids)
         if not photos:
             return []
         return plan_archive_entries(photos, archive_format)
@@ -306,6 +315,56 @@ class PhotoService:
         """Stream a ZIP archive for the given planned entries."""
         async for chunk in stream_zip(entries, self._storage):
             yield chunk
+
+    def plan_download_links(
+        self,
+        photo_ids: list[UUID],
+        formats: Sequence[str],
+    ) -> list[ArchiveEntry]:
+        """Plan download entries for one or more selected formats."""
+        photos = self._existing_photos(photo_ids)
+        if not photos:
+            return []
+        return plan_download_entries(photos, formats)
+
+    async def create_download_links(
+        self,
+        photo_ids: list[UUID],
+        formats: Sequence[str],
+    ) -> list[DownloadLink]:
+        """Build presigned GET links for the requested photos and formats."""
+        entries = self.plan_download_links(photo_ids, formats)
+        expired = self._settings.presigned_url_expires_seconds
+        links: list[DownloadLink] = []
+        for entry in entries:
+            url = await self._storage.presign_get(entry.r2_key, expired)
+            links.append(DownloadLink(filename=entry.filename, url=url))
+        return links
+
+    async def present_photo(self, photo: Photo) -> dict:
+        """Serialize a photo and attach presigned URLs for its WebP variants."""
+        data = photo.model_dump(mode="json")
+        expired = self._settings.presigned_url_expires_seconds
+        if photo.thumb_key is not None:
+            data["thumb_url"] = await self._storage.presign_get(photo.thumb_key, expired)
+        else:
+            data["thumb_url"] = None
+        if photo.webp_key is not None:
+            data["display_url"] = await self._storage.presign_get(photo.webp_key, expired)
+        else:
+            data["display_url"] = None
+        return data
+
+    async def present_photos(self, photos: list[Photo]) -> list[dict]:
+        """Serialize multiple photos with presigned preview URLs."""
+        return [await self.present_photo(photo) for photo in photos]
+
+    def _existing_photos(self, photo_ids: list[UUID]) -> list[Photo]:
+        return [
+            photo
+            for photo_id in dict.fromkeys(photo_ids)
+            if (photo := self._album.get(photo_id)) is not None
+        ]
 
 
 def _build_r2_key(photo_id: UUID, taken_at: datetime | None, image_format: ImageFormat) -> str:

@@ -5,7 +5,11 @@ from uuid import UUID
 
 from app.domain.photo import Photo
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
-from app.service.photo_archive import plan_archive_entries, stream_zip
+from app.service.photo_archive import (
+    plan_archive_entries,
+    plan_download_entries,
+    stream_zip,
+)
 from tests.helpers import FakeR2Client
 
 _CR2_ID = UUID("11111111-1234-5678-1234-567812345678")
@@ -47,6 +51,32 @@ def test_plan_archive_applies_format_and_fallback() -> None:
     assert all(entry.filename.endswith(".webp") for entry in webp_entries)
     assert webp_entries[0].filename != webp_entries[1].filename
     assert all(entry.r2_key.endswith(".webp") for entry in webp_entries)
+
+
+def test_plan_download_entries_supports_multiple_formats_and_dedupes_fallback() -> None:
+    cr2_entries = plan_download_entries([_cr2_photo()], ["original", "webp", "jpeg"])
+    assert sorted(entry.filename for entry in cr2_entries) == sorted(
+        ["IMG_001.CR2", "IMG_001.webp", "IMG_001.jpg"]
+    )
+    assert len({entry.r2_key for entry in cr2_entries}) == 3
+    assert {entry.r2_key for entry in cr2_entries} == {
+        f"photos/2024/08/{_CR2_ID}.cr2",
+        f"photos/2024/08/{_CR2_ID}.webp",
+        f"photos/2024/08/{_CR2_ID}.jpg",
+    }
+
+    jpg_entries = plan_download_entries([_jpg_photo()], ["original", "webp", "jpeg"])
+    assert len(jpg_entries) == 2
+    assert sorted(entry.r2_key for entry in jpg_entries) == sorted(
+        [f"photos/2024/08/{_JPG_ID}.jpg", f"photos/2024/08/{_JPG_ID}.webp"]
+    )
+    assert all(not entry.filename.endswith(".jpg.jpg") for entry in jpg_entries)
+
+    legacy = Photo(id=_JPG_ID, r2_key="photos/2024/08/legacy.jpg", filename="legacy.jpg")
+    legacy_entries = plan_download_entries([legacy], ["original", "webp", "jpeg"])
+    assert [(entry.filename, entry.r2_key) for entry in legacy_entries] == [
+        ("legacy.jpg", "photos/2024/08/legacy.jpg")
+    ]
 
 
 def test_stream_zip_skips_missing_objects() -> None:
