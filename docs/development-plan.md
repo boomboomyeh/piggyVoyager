@@ -14,7 +14,7 @@
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
 - 当前开发分支：`feat/backlog-fixes`（基于 `develop`，用于 Backlog 待办开发）
 - 最近发布：PR #4 `develop → main`（merge commit `18c5b89`），M7 已上线生产；release tag 暂未打
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 51 passed）
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 67 passed）、`npx tsc --noEmit`
 
 ---
 
@@ -29,7 +29,7 @@
 | M5 | 首次上线：Dockerfile + Cloudflare Workers/Containers | ✅ 已完成 | 2026-09-29 首次部署，2026-12-18 修复线上登录 500 |
 | M6 | 双环境与 CI/CD：production/test、自定义域名、GitHub Actions、分支保护 | ✅ 已完成 | 2026-12-18 |
 | M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | ✅ 已完成 | 2026-12-18 经 PR #3 → `develop`、PR #4 → `main` 发布上线 |
-| M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | 🔄 进行中 | 分支 `feat/backlog-fixes`，范围含全部 7 项 |
+| M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ✅ 已完成 | 分支 `feat/backlog-fixes`，全部 7 项完成，待合并发布 |
 
 ---
 
@@ -73,7 +73,7 @@
 | 8.4 | 上传一致性：索引保存失败回滚内存并删除 R2 照片 | ✅ 已完成 | 协议/客户端/存储新增 `delete`/`delete_photo`；`Album.remove`；保存失败时移除内存照片并尽力删除 R2 对象、失败记 warning；补 UT |
 | 8.5 | AlbumService 统一列表/分页职责 | ✅ 已完成 | 新增 `AlbumService.list_photos(query, limit, offset)`，路由改用该方法；补分页 UT |
 | 8.6 | 前端交互与分页：登录错误展示、上传/登出提示、placeholder、页码分页 | ✅ 已完成 | `api()` 401 时保留后端 message（登录失败显示「口令错误」）；上传/登出/列表错误提示；搜索 placeholder 改为关键词；新增每页 100 张的上一页/下一页页码分页（多取 1 条判断是否有下一页） |
-| 8.7 | 工程配置：依赖拆分与显式 `botocore`、Dockerfile 非 root、CI 增加 TS 检查 | ⏳ 待办 | - |
+| 8.7 | 工程配置：依赖拆分与显式 `botocore`、Dockerfile 非 root、CI 增加 TS 检查 | ✅ 已完成 | 拆分 `requirements.txt`（运行时，显式 `botocore==1.40.61`）与 `requirements-dev.txt`；Dockerfile 使用 `appuser`（UID 10001）；`src/index.ts` 通过 `declare global Cloudflare.Env` 补齐类型；CI `static-check` 增加 `npx tsc --noEmit`；补 Cookie 属性与分页 UT |
 
 ---
 
@@ -82,8 +82,8 @@
 以下问题来自 2026-12-18 的代码/文档一致性 Review，作为 M8 候选任务池；具体排期与拆解确认后同步到 M8 任务表：
 
 ### 功能与契约
-- [ ] **naive/aware 时间比较导致 500**：`SearchQuery.start/end` 接受无时区时间，与带时区的 `taken_at` 比较会抛 `TypeError`；需在入口统一 UTC 或拒绝 naive 时间，并补 UT
-- [ ] **统一错误格式未覆盖所有出口**：Starlette 404/405（未知路由、静态文件未命中）与未捕获 500 仍是默认响应；需补充错误处理器与测试
+- [x] **naive/aware 时间比较导致 500**：通过 `AwareDatetime` 拒绝 naive 时间并返回 422（M8.1 已完成）
+- [x] **统一错误格式未覆盖所有出口**：已覆盖 Starlette 404/405 与兜底 500（M8.2 已完成）
 - [x] **前端交互**（M8.6 已完成）：
   - [x] 登录失败 401 展示后端 `error.message`
   - [x] 上传/登出/列表错误提示
@@ -95,11 +95,11 @@
 - [x] **AlbumService 职责**：已统一提供 `search()` 与 `list_photos(query, limit, offset)`（M8.5 已完成）
 
 ### 工程与配置
-- [ ] 拆分运行依赖与开发依赖（`pytest`/`ruff`/`mypy` 目前进入生产镜像）；显式声明直接使用的 `botocore`
-- [ ] `Dockerfile` 使用非 root 用户运行（对齐全局规范）
-- [ ] CI 增加 TypeScript 类型检查（`src/index.ts` 目前无 `tsc --noEmit` 检查）
-- [ ] 本地 `.env.prod` / `.env.test` 文件头与使用说明：`app/config.py` 只读取 `.env`；`.env.test` 文件头误写 `.env.prod`
-- [ ] 补充测试：location/start/end 搜索、`taken_at` 上传、Cookie 属性、未知路由/500 错误格式、索引 version/保存失败分支
+- [x] 拆分运行依赖与开发依赖并显式声明 `botocore`（M8.7 已完成）
+- [x] `Dockerfile` 使用非 root 用户 `appuser`（M8.7 已完成）
+- [x] CI 增加 TypeScript 类型检查 `npx tsc --noEmit`（M8.7 已完成）
+- [x] `.env.prod` / `.env.test` 使用说明已写入 `docs/deploy.md`；本地 `.env.test` 文件头已修正（M8 文档阶段已完成）
+- [x] 补充测试：location/start/end 搜索、`taken_at` 上传、Cookie 属性、未知路由/405/500 错误格式、索引 version/保存失败分支、分页（M8 各步骤已完成）
 
 ---
 

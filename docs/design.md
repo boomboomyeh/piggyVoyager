@@ -66,6 +66,7 @@ Cloudflare R2（照片二进制 + index.json 元数据索引）
 - **production**：Worker `piggyvoyager-production`，自定义域名 `piggyvoyager.app`，R2 桶 `piggyvoyager-photos`
 - **test**：Worker `piggyvoyager-test`，自定义域名 `test.piggyvoyager.app`，R2 桶 `piggyvoyager-photos-test`
 - 两个环境都设置 `workers_dev: false`、`preview_urls: false`，各自拥有独立 Container 应用与独立 Secret，且 `max_instances: 1`
+- 容器镜像只安装运行时依赖（`requirements.txt`），进程以非 root 用户 `appuser`（UID 10001）运行
 
 ### 4.2 应用分层（DDD 四层）
 
@@ -288,14 +289,24 @@ piggyVoyager/
 
 | 包 | 用途 |
 |----|------|
+运行时依赖（`requirements.txt`）：
+
+| 包 | 用途 |
+|----|------|
 | `fastapi` / `uvicorn` | Web 框架与 ASGI 服务器 |
-| `aioboto3`（含 `botocore` 异常类型） | 异步访问 R2（S3 兼容） |
+| `aioboto3` / `botocore` | 异步访问 R2（S3 兼容）；`botocore` 显式声明用于异常类型 |
 | `itsdangerous` | Cookie 签名与时间戳校验 |
 | `pydantic` / `pydantic-settings` | 配置加载与领域值对象 |
 | `python-multipart` | multipart 上传解析 |
+
+开发/测试依赖（`requirements-dev.txt`）：
+
+| 包 | 用途 |
+|----|------|
 | `pytest` / `pytest-asyncio` / `httpx` | 单元测试 |
 | `ruff` / `mypy` | 静态检查与类型检查 |
-| `@cloudflare/containers` / `wrangler` / `typescript` | Worker/Container 部署与类型 |
+
+部署相关（`package.json`）：`@cloudflare/containers` / `wrangler` / `typescript`。
 
 ---
 

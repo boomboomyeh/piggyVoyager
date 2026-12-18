@@ -8,7 +8,10 @@ def test_login_success_sets_cookie(client: TestClient) -> None:
     assert resp.status_code == 200
     assert resp.json() == {"data": {"authenticated": True}}
     assert resp.cookies.get(COOKIE_NAME) is not None
-    assert "Max-Age=604800" in resp.headers["set-cookie"]
+    set_cookie = resp.headers["set-cookie"]
+    assert "Max-Age=604800" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=lax" in set_cookie
 
 
 def test_login_wrong_password_returns_401(client: TestClient) -> None:

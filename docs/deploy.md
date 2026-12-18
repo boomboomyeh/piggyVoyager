@@ -39,6 +39,7 @@ Cloudflare R2（S3 兼容）
 要点：
 
 - **容器不直接暴露**：请求先到 Worker，再经 Durable Object 路由到容器
+- **非 root 运行**：容器内以 `appuser`（UID 10001）运行，镜像只安装 `requirements.txt` 运行时依赖
 - **单实例约束**：元数据索引 `index.json` 启动时载入内存，`max_instances = 1`，多实例会读到过期数据并互相覆盖
 - **无状态容器**：照片与元数据都在各自环境的 R2 桶；容器本地磁盘是临时的
 - **数据隔离**：测试与生产不共享 R2 桶、Secret、Worker 或 Container
@@ -133,7 +134,7 @@ GitHub Environments：`cd-prod.yml` 使用 `environment: production`（当前无
 
 | 工作流 | 触发 | 内容 |
 |--------|------|------|
-| `.github/workflows/ci.yml` | PR 目标为 `main` / `develop` | `static-check`（`ruff check .`、`ruff format --check .`、`mypy app main.py`）、`test`（`python -m pytest -q`） |
+| `.github/workflows/ci.yml` | PR 目标为 `main` / `develop` | `static-check`（`ruff check .`、`ruff format --check .`、`mypy app main.py`、TypeScript `npx tsc --noEmit`）、`test`（`python -m pytest -q`） |
 | `.github/workflows/cd-test.yml` | push `develop` / 手动 `workflow_dispatch` | `npm ci` → `npx wrangler deploy --env test` |
 | `.github/workflows/cd-prod.yml` | push `main` / 手动 `workflow_dispatch` | `npm ci` → `npx wrangler deploy --env production` |
 
@@ -238,7 +239,7 @@ npx wrangler deploy --env test --dry-run
 
 ```powershell
 cp .env.example .env    # 填入 R2 凭据、AUTH_PASSWORD、SESSION_SECRET_KEY 等
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 uvicorn main:app --reload
 ```
 
