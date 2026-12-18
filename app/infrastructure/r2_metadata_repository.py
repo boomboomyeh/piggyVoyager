@@ -5,6 +5,7 @@ from app.domain.photo import Photo
 from app.infrastructure.r2_client import R2Client
 
 _INDEX_CONTENT_TYPE = "application/json"
+_INDEX_VERSION = 1
 
 
 def serialize_album(album: Album) -> bytes:
@@ -16,7 +17,10 @@ def serialize_album(album: Album) -> bytes:
     Returns:
         UTF-8 encoded JSON bytes.
     """
-    payload = {"version": 1, "photos": [photo.model_dump(mode="json") for photo in album.all()]}
+    payload = {
+        "version": _INDEX_VERSION,
+        "photos": [photo.model_dump(mode="json") for photo in album.all()],
+    }
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
@@ -30,6 +34,9 @@ def deserialize_album(content: bytes) -> Album:
         The reconstructed album.
     """
     payload = json.loads(content.decode("utf-8"))
+    version = payload.get("version")
+    if version != _INDEX_VERSION:
+        raise ValueError(f"不支持的元数据索引版本: {version!r}")
     photos = [Photo.model_validate(item) for item in payload["photos"]]
     return Album(photos)
 

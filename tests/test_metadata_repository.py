@@ -1,6 +1,9 @@
 import asyncio
+import json
 from datetime import UTC, datetime
 from uuid import UUID
+
+import pytest
 
 from app.domain.album import Album
 from app.domain.photo import Photo
@@ -56,3 +59,15 @@ def test_save_writes_serialized_index() -> None:
     asyncio.run(repo.save(album))
     assert client.objects["index.json"][0] == serialize_album(album)
     assert client.objects["index.json"][1] == "application/json"
+
+
+def test_deserialize_rejects_unknown_version() -> None:
+    payload = json.dumps({"version": 2, "photos": []}).encode()
+    with pytest.raises(ValueError, match="不支持的元数据索引版本"):
+        deserialize_album(payload)
+
+
+def test_deserialize_rejects_missing_version() -> None:
+    payload = json.dumps({"photos": []}).encode()
+    with pytest.raises(ValueError, match="不支持的元数据索引版本"):
+        deserialize_album(payload)
