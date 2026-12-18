@@ -95,7 +95,7 @@
 |---|------|------|----------|
 | 9.1 | 依赖锁定与基础模型：锁定 Pillow/rawpy/pillow-heif 版本；`Settings` 上传/转换参数；`Photo` 增加派生 key 与状态字段；存储协议补原图字节读取 | ✅ 已完成 | `requirements.txt` 锁定 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`；`Settings` 增加上传/转换参数；`Photo` 增加 `webp_key/jpeg_key/processing_status/processing_error`（旧索引默认 `ready`）；`PhotoStorageProtocol.read_photo` 补齐；补 UT |
 | 9.2 | 上传校验 + 异步转换管线：魔数校验器；Pillow/rawpy/pillow-heif 转换器；ConversionService 队列/worker/启动恢复；`content?variant=`；补 UT | ✅ 已完成 | 新增 `domain/image_format.py`（魔数识别/校验/错误类型）；`PillowImageConverter`（WebP 缩放/alpha/EXIF、CR2→JPEG+WebP、HEIF 解码）；`ConversionService` 队列/单 worker/启动恢复/失败状态/删除回滚；`PhotoService` 校验上传、入队转换、`variant` 取图；bootstrap/main 启停 worker；补 UT |
-| 9.3 | 批量上传：`POST /api/photos/batch`（逐文件结果）+ 前端多选、预检、自动分批、处理中轮询；补 UT | ⏳ 待办 | - |
+| 9.3 | 批量上传：`POST /api/photos/batch`（逐文件结果）+ 前端多选、预检、自动分批、处理中轮询；补 UT | ✅ 已完成 | 新增批量上传接口（逐文件成功/失败结果）；前端支持 `multiple` 多选、格式/50MB 预检、按 80MB/20 个自动分批、上传状态提示、转换中占位与 3 秒轮询、WebP 预览展示；补 UT |
 | 9.4 | 删除能力：单个/批量删除接口 + 前端勾选确认 + R2 全对象清理 + 转换竞态处理；补 UT | ⏳ 待办 | - |
 | 9.5 | 批量下载：流式 ZIP 接口（格式选择与回退、文件名去重）+ 前端勾选与格式选择；补测试 | ⏳ 待办 | - |
 | 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ⏳ 待办 | - |
