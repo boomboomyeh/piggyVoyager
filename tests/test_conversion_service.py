@@ -17,7 +17,7 @@ class _FakeConverter:
     def convert(self, _content: bytes, _image_format: object) -> ConversionResult:
         if self._fail:
             raise RuntimeError("decode failed")
-        return ConversionResult(webp=b"webp-bytes", jpeg=b"jpeg-bytes")
+        return ConversionResult(thumb=b"thumb-bytes", webp=b"webp-bytes", jpeg=b"jpeg-bytes")
 
 
 def _pending_photo(r2_key: str = "photos/2024/08/abc.jpg") -> Photo:
@@ -58,8 +58,10 @@ def test_conversion_worker_produces_variants_and_saves_index() -> None:
         ready = await _wait_for_status(album, photo.id, "ready")
         await service.stop()
 
+        assert ready.thumb_key == "photos/2024/08/abc.thumb.webp"
         assert ready.webp_key == "photos/2024/08/abc.webp"
         assert ready.jpeg_key == "photos/2024/08/abc.jpg"
+        assert client.objects["photos/2024/08/abc.thumb.webp"] == (b"thumb-bytes", "image/webp")
         assert client.objects["photos/2024/08/abc.webp"] == (b"webp-bytes", "image/webp")
         assert "index.json" in client.objects
 

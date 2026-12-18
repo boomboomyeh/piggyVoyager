@@ -15,16 +15,19 @@ class PillowImageConverter:
     """ImageConverterProtocol implementation backed by Pillow, rawpy and pillow-heif."""
 
     def __init__(self, settings: Settings) -> None:
+        self._thumb_max_edge = settings.thumb_max_edge
+        self._thumb_quality = settings.thumb_quality
         self._webp_max_edge = settings.webp_max_edge
         self._webp_quality = settings.webp_quality
         self._jpeg_quality = settings.jpeg_quality
 
     def convert(self, content: bytes, image_format: ImageFormat) -> ConversionResult:
-        """Decode the original image and encode WebP (plus JPEG for CR2)."""
+        """Decode the original image and encode thumbnail/display WebP (and JPEG for CR2)."""
         image = _decode(content, image_format)
         jpeg = _encode_jpeg(image, self._jpeg_quality) if image_format is ImageFormat.CR2 else None
+        thumb = _encode_webp(image, self._thumb_max_edge, self._thumb_quality)
         webp = _encode_webp(image, self._webp_max_edge, self._webp_quality)
-        return ConversionResult(webp=webp, jpeg=jpeg)
+        return ConversionResult(thumb=thumb, webp=webp, jpeg=jpeg)
 
 
 def _decode(content: bytes, image_format: ImageFormat) -> Image.Image:
