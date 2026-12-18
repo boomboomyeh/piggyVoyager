@@ -24,7 +24,7 @@ async def list_photos(
     offset: int = 0,
 ) -> dict:
     query = SearchQuery(keyword=keyword, location=location, start=start, end=end)
-    photos = album.search(query)[offset : offset + limit]
+    photos = album.list_photos(query, limit=limit, offset=offset)
     return {"data": [photo.model_dump(mode="json") for photo in photos]}
 
 

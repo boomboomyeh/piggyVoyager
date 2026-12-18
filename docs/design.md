@@ -124,7 +124,7 @@ piggyVoyager/
 │   │   │   ├── metadata_repository.py   # MetadataRepositoryProtocol
 │   │   │   └── auth.py                  # AuthProtocol
 │   │   ├── photo_service.py             # 上传/元数据/取图
-│   │   ├── album_service.py             # 搜索
+│   │   ├── album_service.py             # 列表/搜索（含分页切片）
 │   │   └── auth_service.py              # 登录/校验
 │   ├── domain/
 │   │   ├── photo.py                     # Photo 模型
