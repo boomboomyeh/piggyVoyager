@@ -15,6 +15,10 @@ def test_photo_defaults_optional_fields() -> None:
     assert photo.caption == ""
     assert photo.created_at is not None
     assert photo.updated_at is not None
+    assert photo.webp_key is None
+    assert photo.jpeg_key is None
+    assert photo.processing_status == "ready"
+    assert photo.processing_error is None
 
 
 def test_photo_is_frozen() -> None:
