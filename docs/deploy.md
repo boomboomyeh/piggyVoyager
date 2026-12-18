@@ -285,6 +285,7 @@ npx wrangler dev --env test
 | 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 4 个名称都在；重新 `secret put --env <env>` |
 | 列表偶发不一致/数据丢失 | 确认 `max_instances` 仍为 `1`；确认没有旧 Worker 指向同一 R2 桶 |
 | 登录后 Cookie 未生效 | 线上 `COOKIE_SECURE=true` 且必须走 HTTPS；检查浏览器是否拦截 Cookie |
+| CR2/HEIF 转换很慢或容器被 OOM | 图像解码/编码占用额外内存；确认只处理少量并发任务，必要时将 `instance_type` 从 `basic` 升级 |
 | 自定义域名无法访问 | 确认域名 Zone 已激活、`routes` 已声明 `custom_domain: true`、部署日志已创建域名 |
 | 本地 `wrangler dev` 起容器失败 | 确认 Docker 已启动；命令是否带 `--env test`；`.dev.vars` 是否齐全 |
 | 部署时报 Actions 权限错误 | 检查 `CLOUDFLARE_API_TOKEN` 是否包含 Workers Scripts:Edit、Workers Containers:Edit 等权限 |

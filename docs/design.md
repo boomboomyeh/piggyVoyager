@@ -86,9 +86,9 @@ Cloudflare R2（照片二进制 + index.json 元数据索引）
 | 层次 | 目录 | 职责 |
 |------|------|------|
 | 接口层 | `app/api/` | HTTP 路由、参数校验、认证依赖、响应封装、错误处理 |
-| 应用层 | `app/service/` | 用例编排（上传、查询、登录）与基础设施能力协议 |
-| 领域层 | `app/domain/` | 纯业务模型与规则：`Photo`、`Album`（聚合根与搜索）、`SearchQuery` |
-| 基础设施层 | `app/infrastructure/` | R2 读写、元数据仓库、Cookie 认证；以结构子类型实现协议 |
+| 应用层 | `app/service/` | 用例编排（上传校验、查询、异步转换、删除、批量下载、登录）与基础设施能力协议 |
+| 领域层 | `app/domain/` | 纯业务模型与规则：`Photo`、`Album`（聚合根与搜索）、`SearchQuery`、`AwareDatetime`、`ImageFormat` |
+| 基础设施层 | `app/infrastructure/` | R2 读写、元数据仓库、图像转换（Pillow/rawpy/pillow-heif）、Cookie 认证；以结构子类型实现协议 |
 
 依赖倒置落地方式：**Service 消费 Protocol（`app/service/protocols/`）→ 组合根 `app/bootstrap.py` 注入具体实现 → Infrastructure 结构上满足 Protocol**。
 
@@ -137,14 +137,17 @@ piggyVoyager/
 │   │   │   ├── metadata_repository.py   # MetadataRepositoryProtocol
 │   │   │   ├── image_converter.py       # ImageConverterProtocol（格式识别/图像转换）
 │   │   │   └── auth.py                  # AuthProtocol
-│   │   ├── photo_service.py             # 上传/校验/元数据/取图/删除/批量下载
+│   │   ├── photo_service.py             # 上传/校验/元数据/取图/删除/批量下载编排
+│   │   ├── photo_archive.py             # 批量下载条目规划与流式 ZIP 生成
 │   │   ├── conversion_service.py        # 异步转换队列、worker 与启动恢复
 │   │   ├── album_service.py             # 列表/搜索（含分页切片）
 │   │   └── auth_service.py              # 登录/校验
 │   ├── domain/
 │   │   ├── photo.py                     # Photo 模型
 │   │   ├── album.py                     # Album 聚合根 + 排序/搜索规则
-│   │   └── search_query.py              # SearchQuery 值对象
+│   │   ├── search_query.py              # SearchQuery 值对象
+│   │   ├── datetime_types.py            # AwareDatetime（强制带时区）
+│   │   └── image_format.py              # 格式魔数识别、上传校验与错误类型
 │   └── infrastructure/
 │       ├── r2_client.py                 # R2 S3 客户端封装（get / get_stream / put / delete）
 │       ├── r2_photo_storage.py          # PhotoStorageProtocol 实现
