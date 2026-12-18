@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -6,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_album_service, get_current_session, get_photo_service
+from app.domain.datetime_types import AwareDatetime
 from app.domain.search_query import SearchQuery
 from app.service.album_service import AlbumService
 from app.service.photo_service import PhotoService
@@ -18,8 +18,8 @@ async def list_photos(
     album: Annotated[AlbumService, Depends(get_album_service)],
     keyword: str | None = None,
     location: str | None = None,
-    start: datetime | None = None,
-    end: datetime | None = None,
+    start: AwareDatetime | None = None,
+    end: AwareDatetime | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> dict:
@@ -55,7 +55,7 @@ async def get_photo_content(
 async def upload_photo(
     file: Annotated[UploadFile, File()],
     photos: Annotated[PhotoService, Depends(get_photo_service)],
-    taken_at: Annotated[datetime | None, Form()] = None,
+    taken_at: Annotated[AwareDatetime | None, Form()] = None,
     location: Annotated[str | None, Form()] = None,
     tags: Annotated[str | None, Form()] = None,
     caption: Annotated[str, Form()] = "",

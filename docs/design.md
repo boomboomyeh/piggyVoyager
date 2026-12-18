@@ -157,7 +157,7 @@ piggyVoyager/
 | `id` | `UUID` | 是 | 照片唯一标识（JSON 中为字符串） |
 | `r2_key` | `str` | 是 | 照片二进制在 R2 中的 key |
 | `filename` | `str` | 是 | 原始文件名 |
-| `taken_at` | `datetime \| None` | 否 | 拍摄时间（建议 ISO8601 带时区；当前模型不强制校验时区） |
+| `taken_at` | `datetime \| None` | 否 | 拍摄时间（ISO8601 必须带时区；naive 时间校验失败返回 422） |
 | `location` | `str \| None` | 否 | 地点（自由文本，如「东京·浅草寺」） |
 | `tags` | `list[str]` | 否 | 标签列表，默认 `[]` |
 | `caption` | `str` | 否 | 备注/说明，默认 `""` |
@@ -204,7 +204,7 @@ piggyVoyager/
 |------|---------|
 | `keyword` | 大小写不敏感子串匹配 `filename` / `caption` / 任一 `tag` |
 | `location` | 大小写不敏感子串匹配 `location` |
-| `start` / `end` | `taken_at` 闭区间 `[start, end]`；`taken_at` 为空的照片不命中；当前未做时区归一化 |
+| `start` / `end` | `taken_at` 闭区间 `[start, end]`；`taken_at` 为空的照片不命中；必须带时区，naive 时间返回 422 |
 
 搜索逻辑在领域层 `Album` 中实现，不涉及 IO。
 

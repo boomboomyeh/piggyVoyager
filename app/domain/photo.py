@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain.datetime_types import AwareDatetime
+
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
@@ -16,7 +18,7 @@ class Photo(BaseModel):
     id: UUID
     r2_key: str
     filename: str
-    taken_at: datetime | None = None
+    taken_at: AwareDatetime | None = None
     location: str | None = None
     tags: list[str] = Field(default_factory=list)
     caption: str = ""
