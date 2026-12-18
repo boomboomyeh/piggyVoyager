@@ -14,3 +14,6 @@ class R2PhotoStorage:
 
     async def get_photo(self, key: str) -> tuple[AsyncIterator[bytes], str] | None:
         return await self._client.get_stream(key)
+
+    async def delete_photo(self, key: str) -> None:
+        await self._client.delete(key)

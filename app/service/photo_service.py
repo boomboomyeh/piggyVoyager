@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,6 +9,8 @@ from app.domain.album import Album
 from app.domain.photo import Photo
 from app.service.protocols.metadata_repository import MetadataRepositoryProtocol
 from app.service.protocols.photo_storage import PhotoStorageProtocol
+
+logger = logging.getLogger(__name__)
 
 
 class PhotoService:
@@ -50,7 +53,15 @@ class PhotoService:
         )
         async with self._lock:
             self._album.add(photo)
-            await self._repository.save(self._album)
+            try:
+                await self._repository.save(self._album)
+            except Exception:
+                self._album.remove(photo_id)
+                try:
+                    await self._storage.delete_photo(r2_key)
+                except Exception:
+                    logger.warning("Failed to delete orphan photo object %s", r2_key)
+                raise
         return photo
 
     def get(self, photo_id: UUID) -> Photo | None:
