@@ -12,7 +12,8 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/observability`（基于 `develop`）
+- 当前开发分支：`feat/backlog-fixes`（基于 `develop`，用于 Backlog 待办开发）
+- 最近发布：PR #4 `develop → main`（merge commit `18c5b89`），M7 已上线生产；release tag 暂未打
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 51 passed）
 
 ---
@@ -27,11 +28,12 @@
 | M4 | 接口层 + 静态前端：登录/上传/浏览/搜索 | ✅ 已完成 | 2026-09-29 |
 | M5 | 首次上线：Dockerfile + Cloudflare Workers/Containers | ✅ 已完成 | 2026-09-29 首次部署，2026-12-18 修复线上登录 500 |
 | M6 | 双环境与 CI/CD：production/test、自定义域名、GitHub Actions、分支保护 | ✅ 已完成 | 2026-12-18 |
-| M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | 🔄 进行中 | 分支 `feat/observability` |
+| M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | ✅ 已完成 | 2026-12-18 经 PR #3 → `develop`、PR #4 → `main` 发布上线 |
+| M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ⏳ 待开始 | 分支 `feat/backlog-fixes`，详细任务拆解待确认 |
 
 ---
 
-## M1–M6 完成记录（摘要）
+## M1–M7 完成记录（摘要）
 
 - [x] M1–M4 MVP 应用（上传、浏览、关键词搜索、私密登录）
 - [x] 线上登录 500 修复：`bootstrap()` 注入 `app.state.settings`
@@ -41,10 +43,12 @@
 - [x] GitHub Actions：`ci.yml`（PR static-check/test）、`cd-prod.yml`、`cd-test.yml`
 - [x] Ruleset：`Main Protection`（仅 merge commit）、`Develop Protection`（仅 rebase）、`CODEOWNERS`
 - [x] 清理旧顶层 Worker 及其 Container 应用
+- [x] M7 架构整理与文档拆分完成并发布生产（PR #3/#4，`main` = `18c5b89`）
+- [x] 测试环境验证 observability 日志可见
 
 ---
 
-## M7 架构与文档整理（当前分支 `feat/observability`）
+## M7 架构与文档整理（已完成，分支 `feat/observability` 已合并删除）
 
 | # | 任务 | 状态 | 执行情况 |
 |---|------|------|----------|
@@ -57,9 +61,9 @@
 
 ---
 
-## 待办与已知问题（Backlog）
+## 待办与已知问题（Backlog / M8 候选范围）
 
-以下问题来自 2026-12-18 的代码/文档一致性 Review，按优先级记录，暂未在本轮处理：
+以下问题来自 2026-12-18 的代码/文档一致性 Review，作为 M8 候选任务池；具体排期与拆解确认后同步到 M8 任务表：
 
 ### 功能与契约
 - [ ] **naive/aware 时间比较导致 500**：`SearchQuery.start/end` 接受无时区时间，与带时区的 `taken_at` 比较会抛 `TypeError`；需在入口统一 UTC 或拒绝 naive 时间，并补 UT
