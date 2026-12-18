@@ -55,9 +55,12 @@ def make_image_bytes(
 def make_settings(
     *,
     max_upload_bytes: int = 50 * 1024 * 1024,
-    webp_max_edge: int = 2560,
+    thumb_max_edge: int = 480,
+    thumb_quality: int = 75,
+    webp_max_edge: int = 2048,
     webp_quality: int = 82,
     jpeg_quality: int = 92,
+    presigned_url_expires_seconds: int = 3600,
 ) -> Settings:
     return Settings(
         r2_account_id="account",
@@ -67,7 +70,10 @@ def make_settings(
         auth_password="pw",
         session_secret_key="session-secret",
         max_upload_bytes=max_upload_bytes,
+        thumb_max_edge=thumb_max_edge,
+        thumb_quality=thumb_quality,
         webp_max_edge=webp_max_edge,
         webp_quality=webp_quality,
         jpeg_quality=jpeg_quality,
+        presigned_url_expires_seconds=presigned_url_expires_seconds,
     )

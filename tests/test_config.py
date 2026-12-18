@@ -19,9 +19,12 @@ def test_settings_loads_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.metadata_index_key == "index.json"
     assert settings.session_max_age_seconds == 7 * 24 * 60 * 60
     assert settings.max_upload_bytes == 50 * 1024 * 1024
-    assert settings.webp_max_edge == 2560
+    assert settings.thumb_max_edge == 480
+    assert settings.thumb_quality == 75
+    assert settings.webp_max_edge == 2048
     assert settings.webp_quality == 82
     assert settings.jpeg_quality == 92
+    assert settings.presigned_url_expires_seconds == 3600
     assert settings.r2_endpoint == "https://acct.r2.cloudflarestorage.com"
 
 

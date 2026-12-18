@@ -95,6 +95,9 @@ class ConversionService:
         uploaded_keys: list[str] = []
         try:
             result = await asyncio.to_thread(self._converter.convert, content, image_format)
+            thumb_key = _variant_key(photo.r2_key, "thumb.webp")
+            await self._storage.put_photo(thumb_key, result.thumb, "image/webp")
+            uploaded_keys.append(thumb_key)
             webp_key = _variant_key(photo.r2_key, "webp")
             await self._storage.put_photo(webp_key, result.webp, "image/webp")
             uploaded_keys.append(webp_key)
@@ -108,7 +111,7 @@ class ConversionService:
             await self._fail(photo_id, str(exc))
             return
 
-        await self._finish(photo_id, webp_key, jpeg_key, uploaded_keys)
+        await self._finish(photo_id, thumb_key, webp_key, jpeg_key, uploaded_keys)
 
     async def _set_status(
         self,
@@ -129,6 +132,7 @@ class ConversionService:
     async def _finish(
         self,
         photo_id: UUID,
+        thumb_key: str,
         webp_key: str,
         jpeg_key: str | None,
         uploaded_keys: list[str],
@@ -141,6 +145,7 @@ class ConversionService:
             else:
                 updated = current.model_copy(
                     update={
+                        "thumb_key": thumb_key,
                         "webp_key": webp_key,
                         "jpeg_key": jpeg_key,
                         "processing_status": "ready",

@@ -182,7 +182,9 @@ piggyVoyager/
 | `caption` | `str` | 否 | 备注/说明，默认 `""` |
 | `created_at` | `datetime` | 是 | 入库时间（UTC，默认当前时间） |
 | `updated_at` | `datetime` | 是 | 最后修改时间（当前无编辑功能，等于创建时间） |
-| `webp_key` | `str \| None` | 否 | WebP 预览图在 R2 的 key；未生成时为 `None` |
+| `source_format` | `ImageFormat \| None` | 否 | 原始上传格式（`jpeg/png/webp/cr2/heif`）；旧记录为 `None` |
+| `thumb_key` | `str \| None` | 否 | 缩略图 WebP（网格展示，长边 ≤480）的 key |
+| `webp_key` | `str \| None` | 否 | 浏览图 WebP（点击放大，长边 ≤2048）的 key；未生成时为 `None` |
 | `jpeg_key` | `str \| None` | 否 | CR2 转换出的全尺寸 JPEG key（仅 CR2 生成） |
 | `processing_status` | `Literal["pending", "processing", "ready", "failed"]` | 是 | 转换状态；旧索引缺省视为 `ready` |
 | `processing_error` | `str \| None` | 否 | 转换失败原因 |
@@ -331,9 +333,12 @@ piggyVoyager/
 | `session_max_age_seconds` | `SESSION_MAX_AGE_SECONDS` | `604800`（7 天） | 会话有效期（秒），必须 > 0；Cookie Max-Age 与服务端校验一致 |
 | `cookie_secure` | `COOKIE_SECURE` | `false` | 本地 HTTP 为 `false`，线上为 `true` |
 | `max_upload_bytes` | —（使用默认值） | `52428800`（50MB） | 单文件上传上限 |
-| `webp_max_edge` | —（使用默认值） | `2560` | WebP 预览图最大长边像素 |
-| `webp_quality` | —（使用默认值） | `82` | WebP 编码质量 |
+| `thumb_max_edge` | —（使用默认值） | `480` | 缩略图 WebP 最大长边像素 |
+| `thumb_quality` | —（使用默认值） | `75` | 缩略图 WebP 编码质量 |
+| `webp_max_edge` | —（使用默认值） | `2048` | 浏览图 WebP 最大长边像素 |
+| `webp_quality` | —（使用默认值） | `82` | 浏览图 WebP 编码质量 |
 | `jpeg_quality` | —（使用默认值） | `92` | CR2 标准 JPEG 编码质量 |
+| `presigned_url_expires_seconds` | —（使用默认值） | `3600` | R2 presigned URL 有效期（1 秒–7 天） |
 
 > 线上 Worker 当前通过 `src/index.ts` 转发 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`；
 > `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS` 在线上使用默认值，如需自定义需同时在 `src/index.ts` 的 `Env` 与 `envVars` 中转发。

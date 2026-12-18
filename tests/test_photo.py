@@ -15,6 +15,8 @@ def test_photo_defaults_optional_fields() -> None:
     assert photo.caption == ""
     assert photo.created_at is not None
     assert photo.updated_at is not None
+    assert photo.source_format is None
+    assert photo.thumb_key is None
     assert photo.webp_key is None
     assert photo.jpeg_key is None
     assert photo.processing_status == "ready"

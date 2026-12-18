@@ -62,6 +62,7 @@ class PhotoService:
             location=location,
             tags=tags or [],
             caption=caption,
+            source_format=image_format,
             processing_status="pending",
         )
         async with self._lock:

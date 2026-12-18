@@ -103,7 +103,7 @@
 
 ---
 
-## M10 前端体验与传输链路优化（待规划）
+## M10 前端体验与传输链路优化（进行中，分支 `feat/m10`）
 
 用户反馈与需求记录（2026-12-18，M9 测试环境验证后）：
 
@@ -134,6 +134,16 @@
      - `SearchQuery` / `Album.search` 支持 `format`（可选 `processing_status`）过滤，`GET /api/photos?format=cr2...`，前端增加格式筛选控件
      - 配合 M10 的缩略图/浏览图两级 WebP + presigned URL 直连 R2 提升前端访问速度
    - 未来拆分索引的触发条件：照片达到数万张、单文件加载/每次 PUT 序列化成为瓶颈、或需要多实例/复杂查询时，再通过 `MetadataRepositoryProtocol` 替换为分片索引或 D1
+
+已确认的实现选择：两级 WebP（缩略 480px/q75 + 浏览 2048px/q82）；旧照片不回填 WebP，前端无 WebP 时显示占位不加载原图；下载格式多选时每张照片按勾选格式各出一份（非 CR2 标准 JPEG 回退原图并去重）；本轮包含 `source_format` 类型筛选。
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 10.1 | 两级 WebP 与元数据扩展：`thumb_key`/`source_format` 字段、缩略/浏览/预签名配置、转换器与转换服务生成缩略图 | ✅ 已完成 | `Settings` 新增 `thumb_max_edge=480`、`thumb_quality=75`、`presigned_url_expires_seconds=3600`，`webp_max_edge` 默认改 2048；`Photo` 新增 `thumb_key`/`source_format`；`ConversionResult` 增加 `thumb`，转换服务生成 `*.thumb.webp`；补 UT |
+| 10.2 | R2 presigned 直传：`R2Client` presign/head/prefix；上传 presign + confirm 接口与魔数/大小校验 | ⏳ 待办 | - |
+| 10.3 | R2 presigned 直链与筛选：列表返回缩略/浏览图 presigned URL；下载多格式链接接口；`format` 筛选 | ⏳ 待办 | - |
+| 10.4 | 前端适配：网格缩略图直连、灯箱浏览图、旧图占位、多格式下载（前端 ZIP）、直传上传、格式筛选 UI | ⏳ 待办 | - |
+| 10.5 | 文档同步、R2 CORS 配置说明与最终验证 | ⏳ 待办 | - |
 
 ---
 

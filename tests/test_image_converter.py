@@ -16,9 +16,12 @@ def _open(data: bytes) -> Image.Image:
 
 
 def test_convert_jpeg_to_webp_and_resizes() -> None:
-    converter = PillowImageConverter(make_settings(webp_max_edge=20))
+    converter = PillowImageConverter(make_settings(thumb_max_edge=10, webp_max_edge=20))
     result = converter.convert(make_image_bytes("JPEG", size=(100, 50)), ImageFormat.JPEG)
     assert result.jpeg is None
+    with _open(result.thumb) as thumb:
+        assert thumb.format == "WEBP"
+        assert thumb.size == (10, 5)
     with _open(result.webp) as image:
         assert image.format == "WEBP"
         assert image.size == (20, 10)

@@ -6,8 +6,9 @@ from app.domain.image_format import ImageFormat
 
 @dataclass(frozen=True)
 class ConversionResult:
-    """Encoded WebP preview and, for CR2 sources, a full-size JPEG."""
+    """Encoded thumbnail WebP, display WebP and, for CR2 sources, a full-size JPEG."""
 
+    thumb: bytes
     webp: bytes
     jpeg: bytes | None = None
 
