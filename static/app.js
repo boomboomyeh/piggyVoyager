@@ -8,6 +8,8 @@ const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "cr2", "heic",
 let currentPage = 0;
 let hasNextPage = false;
 let pollTimer = null;
+let currentPhotos = [];
+const selectedIds = new Set();
 
 async function api(path, options = {}) {
   const res = await fetch(path, options);
@@ -39,6 +41,8 @@ function clearPoll() {
 
 function showLogin() {
   clearPoll();
+  selectedIds.clear();
+  currentPhotos = [];
   $("login-view").classList.remove("hidden");
   $("app-view").classList.add("hidden");
 }
@@ -78,7 +82,7 @@ function search() {
   loadPhotos(0);
 }
 
-async function loadPhotos(page = 0) {
+async function loadPhotos(page = 0, preserveSelection = false) {
   const keyword = $("search-input").value.trim();
   const params = new URLSearchParams();
   if (keyword) params.set("keyword", keyword);
@@ -86,18 +90,21 @@ async function loadPhotos(page = 0) {
   params.set("offset", String(page * PAGE_SIZE));
 
   clearPoll();
+  if (!preserveSelection) selectedIds.clear();
   setAppError("");
   try {
     const photos = await api(`/api/photos?${params.toString()}`);
     currentPage = page;
     hasNextPage = photos.length > PAGE_SIZE;
     const pagePhotos = photos.slice(0, PAGE_SIZE);
+    currentPhotos = pagePhotos;
     renderPhotos(pagePhotos);
     renderPagination();
+    updateSelectionBar();
     if (pagePhotos.some((photo) => ["pending", "processing"].includes(photo.processing_status))) {
       pollTimer = setTimeout(() => {
         pollTimer = null;
-        loadPhotos(currentPage);
+        loadPhotos(currentPage, true);
       }, 3000);
     }
   } catch (err) {
@@ -125,6 +132,24 @@ function renderPhotos(photos) {
     const card = document.createElement("figure");
     card.className = "photo-card";
 
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    const select = document.createElement("input");
+    select.type = "checkbox";
+    select.className = "photo-select";
+    select.checked = selectedIds.has(photo.id);
+    select.addEventListener("change", () => {
+      if (select.checked) selectedIds.add(photo.id);
+      else selectedIds.delete(photo.id);
+      updateSelectionBar();
+    });
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "delete-single";
+    deleteButton.textContent = "删除";
+    deleteButton.addEventListener("click", () => deletePhoto(photo));
+    actions.append(select, deleteButton);
+    card.appendChild(actions);
+
     const status = photo.processing_status;
     if (status === "pending" || status === "processing") {
       const placeholder = document.createElement("div");
@@ -150,6 +175,65 @@ function renderPhotos(photos) {
     caption.textContent = [photo.location, photo.caption].filter(Boolean).join(" · ");
     card.appendChild(caption);
     grid.appendChild(card);
+  }
+}
+
+function updateSelectionBar() {
+  const bar = $("selection-bar");
+  bar.classList.toggle("hidden", currentPhotos.length === 0);
+  const count = selectedIds.size;
+  $("selected-count").textContent = `已选 ${count} 张`;
+  $("delete-selected").disabled = count === 0;
+  const selectAll = $("select-all");
+  const selectedOnPage = currentPhotos.filter((photo) => selectedIds.has(photo.id)).length;
+  selectAll.checked = currentPhotos.length > 0 && selectedOnPage === currentPhotos.length;
+  selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < currentPhotos.length;
+}
+
+function toggleSelectAll() {
+  const checked = $("select-all").checked;
+  for (const photo of currentPhotos) {
+    if (checked) selectedIds.add(photo.id);
+    else selectedIds.delete(photo.id);
+  }
+  document.querySelectorAll(".photo-select").forEach((checkbox) => {
+    checkbox.checked = checked;
+  });
+  updateSelectionBar();
+}
+
+async function reloadAfterDelete() {
+  const targetPage = currentPage > 0 && currentPhotos.length <= 1 ? currentPage - 1 : currentPage;
+  await loadPhotos(targetPage);
+}
+
+async function deletePhoto(photo) {
+  if (!confirm(`确定删除「${photo.filename}」吗？删除后无法恢复`)) return;
+  setAppError("");
+  try {
+    await api(`/api/photos/${photo.id}`, { method: "DELETE" });
+    selectedIds.delete(photo.id);
+    await reloadAfterDelete();
+  } catch (err) {
+    setAppError(err.message);
+  }
+}
+
+async function deleteSelected() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return;
+  if (!confirm(`确定删除所选 ${ids.length} 张照片吗？删除后无法恢复`)) return;
+  setAppError("");
+  try {
+    await api("/api/photos/batch-delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    selectedIds.clear();
+    await reloadAfterDelete();
+  } catch (err) {
+    setAppError(err.message);
   }
 }
 
@@ -253,6 +337,8 @@ $("cancel-upload").addEventListener("click", hideUploadForm);
 $("submit-upload").addEventListener("click", upload);
 $("prev-page").addEventListener("click", () => loadPhotos(currentPage - 1));
 $("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));
+$("select-all").addEventListener("change", toggleSelectAll);
+$("delete-selected").addEventListener("click", deleteSelected);
 
 async function checkSession() {
   try {
