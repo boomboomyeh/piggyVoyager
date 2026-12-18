@@ -2,40 +2,100 @@
   "name": "piggyvoyager",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-29",
-  "vars": {
-    "R2_ACCOUNT_ID": "8f88e417fb4809b53f611b3d1993cdf0",
-    "R2_BUCKET_NAME": "piggyvoyager-photos",
-    "COOKIE_SECURE": "true"
-  },
-  "secrets": {
-    "required": [
-      "R2_ACCESS_KEY_ID",
-      "R2_SECRET_ACCESS_KEY",
-      "AUTH_PASSWORD",
-      "SESSION_SECRET_KEY"
-    ]
-  },
-  "containers": [
-    {
-      "class_name": "PiggyVoyagerContainer",
-      "image": "./Dockerfile",
-      // 元数据索引常驻内存，多实例会读到过期数据，故强制单实例
-      "max_instances": 1,
-      "instance_type": "basic"
-    }
-  ],
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "PIGGYVOYAGER",
-        "class_name": "PiggyVoyagerContainer"
+  "env": {
+    "production": {
+      "name": "piggyvoyager-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "piggyvoyager.app",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "R2_ACCOUNT_ID": "8f88e417fb4809b53f611b3d1993cdf0",
+        "R2_BUCKET_NAME": "piggyvoyager-photos",
+        "COOKIE_SECURE": "true"
+      },
+      "secrets": {
+        "required": [
+          "R2_ACCESS_KEY_ID",
+          "R2_SECRET_ACCESS_KEY",
+          "AUTH_PASSWORD",
+          "SESSION_SECRET_KEY"
+        ]
+      },
+      "containers": [
+        {
+          "class_name": "PiggyVoyagerContainer",
+          "image": "./Dockerfile",
+          // 元数据索引常驻内存，多实例会读到过期数据，故强制单实例
+          "max_instances": 1,
+          "instance_type": "basic"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "PIGGYVOYAGER",
+            "class_name": "PiggyVoyagerContainer"
+          }
+        ]
+      },
+      "exports": {
+        "PiggyVoyagerContainer": {
+          "type": "durable-object",
+          "storage": "sqlite"
+        }
       }
-    ]
-  },
-  "exports": {
-    "PiggyVoyagerContainer": {
-      "type": "durable-object",
-      "storage": "sqlite"
+    },
+    "test": {
+      "name": "piggyvoyager-test",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "test.piggyvoyager.app",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "R2_ACCOUNT_ID": "8f88e417fb4809b53f611b3d1993cdf0",
+        "R2_BUCKET_NAME": "piggyvoyager-photos-test",
+        "COOKIE_SECURE": "true"
+      },
+      "secrets": {
+        "required": [
+          "R2_ACCESS_KEY_ID",
+          "R2_SECRET_ACCESS_KEY",
+          "AUTH_PASSWORD",
+          "SESSION_SECRET_KEY"
+        ]
+      },
+      "containers": [
+        {
+          "class_name": "PiggyVoyagerContainer",
+          "image": "./Dockerfile",
+          // 元数据索引常驻内存，多实例会读到过期数据，故强制单实例
+          "max_instances": 1,
+          "instance_type": "basic"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "PIGGYVOYAGER",
+            "class_name": "PiggyVoyagerContainer"
+          }
+        ]
+      },
+      "exports": {
+        "PiggyVoyagerContainer": {
+          "type": "durable-object",
+          "storage": "sqlite"
+        }
+      }
     }
   }
 }

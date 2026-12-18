@@ -12,17 +12,19 @@
 
 | 层次 | 职责 | 允许依赖 |
 |------|------|---------|
-| **接口层（Interface）** | 处理 HTTP 请求、参数校验、响应封装、身份认证 | → 应用层 |
+| **接口层（Interface）** | 处理 HTTP 请求、参数校验、响应封装、身份认证 | → 应用层；领域值对象 / 枚举 / 只读结果类型（只读引用，不写业务逻辑） |
 | **应用层（Application）** | 用例编排、事务管理、事件发布、权限校验 | → 领域层 |
-| **领域层（Domain）** | 核心业务逻辑、聚合根、值对象、领域事件、仓储接口 | 不依赖任何上层 |
-| **基础设施层（Infrastructure）** | 数据库实现、消息队列、外部 API 客户端、文件存储 | → 领域层（实现其接口） |
+| **领域层（Domain）** | 核心业务逻辑、聚合根、值对象、领域事件 | 不依赖任何上层 |
+| **基础设施层（Infrastructure）** | 数据库实现、消息队列、外部 API 客户端、文件存储 | → 领域层模型；结构上满足 `service/protocols` 契约 |
 
 ### 依赖方向
 接口层 → 应用层 → 领域层 ← 基础设施层
 
+接口层可只读引用领域层的值对象、枚举与只读结果类型，不构成反向依赖。
+
 **核心规则**：
-- 领域层是系统的核心，不依赖任何其他层。
-- 基础设施层实现领域层定义的接口（依赖倒置）。
+- 领域层是系统的核心，只含纯业务模型（聚合根、值对象、领域事件、命令），不依赖任何其他层。
+- 服务层消费的基础设施契约统一定义在 `service/protocols/`，由基础设施层以结构子类型实现；API 和领域层不引用该目录。
 - 应用层只做编排，不包含业务逻辑。
 
 ---
@@ -213,7 +215,7 @@ class UserRepository(Readable, Writable):
 ### 5. 依赖倒置原则（Dependency Inversion Principle）
 高层模块不应依赖低层模块，两者都应依赖抽象。
 
-✅ 领域层定义接口，基础设施层实现接口
+✅ `service/protocols` 定义服务层所需的基础设施接口，由基础设施层实现
 
 ✅ 通过构造函数注入依赖
 
@@ -228,197 +230,219 @@ class OrderService:  # 高层模块
 class MySQLOrderRepository(OrderRepository):  # 低层模块实现抽象
     def save(self, order): ...
 ```
-## 四、Protocol-Factory-Infrastructure 模式（依赖倒置落地规范）
+## 四、Protocol-Composition Root-Infrastructure 模式（依赖倒置落地规范）
 
-依赖倒置原则在 Python 中的标准落地方式：**Protocol 定义抽象 → 工厂函数完成注入 → Infrastructure 提供实现**。
+依赖倒置原则在本项目中的标准落地方式是：**Service 消费 Protocol → Composition Root 注入实现 → Infrastructure 以结构子类型实现 Protocol**。
+
+`service/protocols/` 只描述服务层需要基础设施提供什么。API 直接依赖应用服务，并可只读引用领域的值对象、枚举与结果类型；Domain 只包含业务模型与规则；API 和 Domain 都不导入 `service/protocols`。
 
 ### 目录结构约定
 
 ```
 app/
-  api/              # 接口层：只 import protocols，绝不 import infrastructure
-  service/          # 应用层：工厂函数 + 自动发现 + 用例编排
-    __init__.py     # bootstrap() — 自动发现机制，按约定注入所有服务
-    protocols/      # 协议定义（typing.Protocol）
-      __init__.py
-      service_a.py  # ServiceAProtocol
-      service_b.py  # ServiceBProtocol
-    service_a.py    # create_service_a() 工厂函数
-    service_b.py    # create_service_b() 工厂函数
-  domain/           # 领域层：纯业务模型，不依赖任何上层
-  infrastructure/   # 基建层：Protocol 的具体实现
-    service_a.py    # ConcreteServiceA（结构上满足 ServiceAProtocol）
-    service_b.py    # ConcreteServiceB_V1、ConcreteServiceB_V2（结构上满足 ServiceBProtocol）
+  main.py                 # ASGI 入口：lifespan 持有进程级连接，注册中间件与路由
+  bootstrap.py            # 组合根：导入 Service 与 Infrastructure，创建服务并注入依赖
+  config.py               # Pydantic Settings
+  api/                    # 接口层：路由、请求/响应模型、鉴权，只调用应用服务（可只读引用领域类型）
+    routes/               # auth / admin / knowledge / recall / tenant_config / health
+    schemas/
+  service/                # 应用层：用例类和基础设施能力协议
+    __init__.py           # 应用层包标识，不执行装配
+    protocols/            # 服务层消费、基础设施层实现的能力契约
+      identity.py         # TenantReader / TenantStore / AccountStore ...
+      knowledge.py        # DocumentStore / EntityStore / ClaimStore ...
+      security.py         # TokenCodec / PasswordHasher / SignatureVerifier
+      sms.py              # SmsSender
+    auth/                 # 登录、签发、机器挑战、账号与授权
+    knowledge/            # 投递、抽取、消解、结构化、投影、任务
+    retrieval/            # 查询理解、多路检索、聚合、组装、图扩展
+  domain/                 # 领域层：纯业务模型和值对象，不定义基础设施 Protocol
+  infrastructure/         # 基础设施层：以结构子类型实现 service/protocols 的方法签名
+    db/repositories/      # SqlTenantStore / SqlDocumentStore / SqlTaskStore ...
+    search/ graph/ storage/ redis/ celery/ sms/ security/ llm/ embedding/ rerank/
 ```
 
-### 1. 用 `typing.Protocol` 定义协议
+`service/protocols/` 是全工程唯一存放基础设施能力 `typing.Protocol` 的目录。协议按**角色**命名，后缀表达该能力的消费方式：
 
-协议定义在 `service/protocols/` 下，只声明方法签名，不提供实现。
+| 后缀 | 含义 | 真实例子 |
+|------|------|---------|
+| `XxxStore` | 持久化读写 | `TenantStore`、`DocumentStore`、`ClaimStore`、`TaskStore`、`VerificationCodeStore` |
+| `XxxReader` | 只读查询 | `TenantReader`、`GraphReader` |
+| `XxxWriter` | 只写或替换 | `QueryRecordWriter`、`EntityResolutionWriter`、`ChunkWriter` |
+| 角色名（无后缀） | 单一外部能力 | `SmsSender`、`PasswordHasher`、`TokenCodec`、`SignatureVerifier`、`Reranker`、`ObjectStore`、`TaskDispatcher`、`ServiceProbe` |
+| `XxxProtocol` | 模型或算法调用 | `EmbeddingProtocol`、`ExtractionProtocol`、`QueryUnderstandingProtocol` |
+
+`XxxProtocol` 与角色命名目前并存，属历史风格差异；新增协议优先按角色命名，是否统一整理另行决定。
+
+禁止在该目录定义由 API 消费、由 Service 实现的用例协议。API、Domain 和其他层不得把 `service/protocols` 当作自己的依赖入口。
+
+### 1. Service 消费 Protocol
+
+协议只声明服务层需要的方法签名，不提供实现。
 
 ```python
-# service/protocols/service_a.py
+# service/protocols/identity.py
 from typing import Protocol
 
-class ServiceAProtocol(Protocol):
-    async def do_x(self, param: str) -> list[float]: ...
-    async def do_y(self, param: bytes) -> list[float]: ...
+from app.domain.identity.models import Tenant
+
+
+class TenantReader(Protocol):
+    """Tenant lookup required by delivery and task triggering."""
+
+    async def get(self, tenant_id: int) -> Tenant | None: ...
 ```
 
-**关键点**：
-- 使用 `typing.Protocol`，不用 `ABC` / `abc.abstractmethod`
-- 基础设施类**不需要显式继承**协议类 — Python 的结构子类型会自动匹配
-- 协议类不包含任何实现代码，只定义"能做什么"（契约）
-
-### 2. 工厂函数完成注入
-
-工厂函数位于 `service/` 下，是应用层与基建层的**唯一桥梁**。
+应用服务通过构造函数依赖该协议：
 
 ```python
-# service/service_a.py
-from app.config import Settings
-from app.infrastructure.service_a import ConcreteServiceA
-from app.service.protocols.service_a import ServiceAProtocol
+# service/knowledge/delivery.py
+from app.service.protocols.identity import TenantReader
 
-def create_service_a(settings: Settings) -> ServiceAProtocol:
-    return ConcreteServiceA(settings)
-```
 
-**工厂函数约束**：
-- 每个工厂函数只创建一种类型的对象
-- 入参：`Settings`（配置对象）
-- 返回类型：协议类型（**绝不**返回具体实现类型）
-- 函数体只有一行 `return ConcreteImpl(settings)`
-- 工厂函数是简单的函数，不是类 — 不需要 `Factory` 后缀或类包装
-
-### 3. Infrastructure 实现协议
-
-```python
-# infrastructure/service_a.py
-class ConcreteServiceA:
-    """结构子类型：满足 ServiceAProtocol，但不显式继承它。"""
-    def __init__(self, settings: Settings): ...
-
-    async def do_x(self, param: str) -> list[float]:
-        # 具体业务逻辑
+class DeliveryRunner:
+    def __init__(
+        self,
+        delivery: DeliveryService,
+        tenants: TenantReader,
+        tasks: TaskStore,
+        dispatcher: TaskDispatcher,
+    ) -> None:
+        self._tenants = tenants
         ...
 
-    async def do_y(self, param: bytes) -> list[float]:
-        # 具体业务逻辑
+    async def _tenant_issue(self, tenant_id: int) -> ValidationIssue | None:
+        tenant = await self._tenants.get(tenant_id)
         ...
 ```
 
 **关键点**：
-- 实现类**不继承**协议类（`class ConcreteServiceA:` 而非 `class ConcreteServiceA(ServiceAProtocol):`）
-- 方法签名与协议完全一致即自动满足
-- 多实现（如 `ConcreteServiceB_V1` 和 `ConcreteServiceB_V2` 都满足 `ServiceBProtocol`）通过切换工厂函数即可替换
 
-### 4. 自动发现与组合根
+- 只有 Service 导入并消费 `service/protocols` 中的能力契约；基础设施仅可引用协议模块内定义的返回数据类型。
+- 服务类只依赖所需的窄接口，不依赖具体 Postgres、OpenSearch、Neo4j、OSS 或短信实现。
+- Protocol 不包含业务编排、默认实现或 HTTP 模型。
 
-服务数量增长时，手动在 `main.py` 中列举所有 `create_*()` 调用会导致组合根膨胀。解决方式是基于**约定驱动**的自动发现 — 文件存在即注册，无需手动枚举。
-
-**约定**：
-- `service/<name>.py` 必须导出一个 `create_<name>(settings)` 工厂函数
-- `protocols/` 目录被跳过
-
-**`service/__init__.py`** 是这套机制的 owner，暴露一个 `bootstrap()` 函数：
+### 2. Infrastructure 实现 Protocol
 
 ```python
-# service/__init__.py
-import importlib
-import pkgutil
+# infrastructure/db/repositories/identity.py
+class SqlTenantStore:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
 
-def bootstrap(settings: "Settings", app_state: object) -> None:
-    """按约定自动发现并注入所有服务。"""
-    import app.service as svc_pkg
-    for _, name, _ in pkgutil.iter_modules(svc_pkg.__path__):
-        if name == "protocols":
-            continue
-        mod = importlib.import_module(f"app.service.{name}")
-        factory = getattr(mod, f"create_{name}")
-        setattr(app_state, name, factory(settings))
+    async def get(self, tenant_id: int) -> Tenant | None:
+        async with self._sessions() as session:
+            row = await session.get(TenantRow, tenant_id)
+            return _to_tenant(row) if row is not None else None
 ```
 
-**`main.py`** 只做编排，不关心具体有哪些服务：
+基础设施类通过相同方法签名结构上满足协议，不需要显式继承或导入 Protocol，但可以引用协议模块定义的返回数据类型。具体实现可以依赖运行配置、数据库客户端或外部 SDK，但不包含应用用例编排。
+
+### 3. 组合根完成注入
+
+装配逻辑统一放在 `app/bootstrap.py`。组合根位于分层边界之外，可以同时导入应用服务和基础设施实现；Service 层自身不得导入 Infrastructure。
 
 ```python
-# main.py
-from app.config import Settings
-from app.service import bootstrap
+# app/bootstrap.py
+def bootstrap(
+    *,
+    settings: Settings,
+    database: Database,
+    opensearch_client: SearchClient,
+    neo4j_driver: AsyncDriver,
+) -> Services:
+    """Create services and inject their infrastructure dependencies."""
+    sessions = database.session_factory
+    audit = AuditService(SqlAuditStore(sessions))
+    tenants = TenantService(tenants=SqlTenantStore(sessions), audit=audit)
+    ...
+    return Services(tenants=tenants, ...)
+```
 
+**组合根约束**：
+
+- `app/bootstrap.py` 只创建对象、选择具体实现并注入依赖，不执行查询、校验或业务逻辑。
+- `service/<name>.py` 只定义应用服务，不定义 `create_<name>()`，也不导入任何 Infrastructure 模块。
+- `service/__init__.py` 只是包标识，不自动发现或装配服务。
+- 所有具体基础设施实现只在组合根中被选择；更换实现只修改组合根。
+
+### 4. 请求级装配
+
+进程级连接池在应用 lifespan 中创建与关闭，请求级服务由中间件在每次请求内构建并挂到 `request.state`：
+
+```python
+# app/main.py
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    settings = Settings()
-    bootstrap(settings, app.state)
-    yield
-    # cleanup...
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.database = get_database()
+    app.state.opensearch_client = get_opensearch_client()
+    app.state.neo4j_driver = get_neo4j_driver()
+    ...
+```
+
+```python
+# app/api/middleware.py
+async def service_context_middleware(request: Request, call_next):
+    services = bootstrap(
+        settings=get_settings(),
+        database=request.app.state.database,
+        opensearch_client=request.app.state.opensearch_client,
+        neo4j_driver=request.app.state.neo4j_driver,
+    )
+    request.state.tenants = services.tenants
+    ...
+    try:
+        return await call_next(request)
+    finally:
+        await services.close()
 ```
 
 职责归属：
-- **`service/__init__.py`** — 定义约定 + 实现自动发现，是通用机制，可在项目间复用
-- **`main.py`** — 一句话告诉系统"启动时按约定注入所有服务"
 
-### 5. 接口层只依赖协议
+- **`app/bootstrap.py`** — 唯一组合根，知道应用服务和具体基础设施实现。
+- **`main.py`** — 管理 HTTP 应用与进程生命周期（lifespan、中间件注册、路由挂载），只调用组合根。
+- **`api/middleware.py`** — 每请求调用组合根、挂载服务、请求结束时释放请求级资源，不执行业务逻辑。
+- **`service/`** — 消费用例所需 Protocol，不知道使用了哪种基础设施实现。
+
+### 5. API 直接调用应用服务
 
 ```python
-# api/routes.py
-from fastapi import Request
-from app.service.protocols.service_a import ServiceAProtocol
-
-@router.post("/some-endpoint")
-async def handler(request: Request):
-    svc: ServiceAProtocol = request.app.state.service_a
-    result = await svc.do_x("hello")
-    # 接口层完全不知道 ConcreteServiceA 的存在
+# api/routes/admin.py
+service: TenantService = request.state.tenants
 ```
+
+API 只知道应用服务公开的方法，不导入 `service/protocols`，也不感知 Postgres、OpenSearch、Neo4j、OSS 等具体实现。API 可以只读引用领域的值对象、枚举与只读结果类型（如 `Role`、`Classification`、`RecallResult`），但不得在接口层实现业务规则或调用领域写操作。
+
+日志等横切能力放在 `app/logging.py`，不属于任何一个 DDD 层；API、Service、Worker 和 Infrastructure 均可直接使用，不计入 Infrastructure 依赖。
 
 ### 6. 依赖流向总览
 
 ```
-main.py（组合根）
-  └── bootstrap(settings, app.state)
+api/routes/*.py
+  └── 从 request.state 取 TenantService 并调用
 
-service/__init__.py（自动发现机制）
-  ├── 按约定扫描 service/*.py
-  ├── 跳过 protocols/ 目录
-  ├── 调用 create_<name>(settings) 工厂函数
-  └── setattr(app.state, name, instance)
+TenantService
+  └── 消费 TenantStore Protocol
 
-api/routes.py
-  └── 从 app.state 获取，类型标注为 Protocol
-  └── 绝不 import infrastructure 下的任何模块
+app/bootstrap.py
+  └── 把 SqlTenantStore 注入 TenantService
 
-infrastructure/*.py
-  └── 实现 Protocol 的方法签名（结构子类型）
-  └── 绝不反向引用 service 或 api
+SqlTenantStore
+  └── 结构上实现 TenantStore 的方法签名
 ```
 
-### 7. 完整示例
+替换基础设施实现时，只修改组合根注入的具体对象；应用服务的业务编排和 API 路由不随之改变。
 
-以一个抽象服务为例，展示从协议定义到服务启动的完整链路：
+### 7. Protocol 的适用边界
 
-```
-请求进入 POST /api/some-endpoint
-  → routes.py: svc: ServiceAProtocol = request.app.state.service_a
-  → routes.py: result = await svc.do_x(param)
-  → ConcreteServiceA.do_x() 执行实际业务逻辑
-  → 返回结果
+以下内容不放入 `service/protocols`：
 
-路由代码完全不感知 ConcreteServiceA 的存在。
-如果要换成另一套实现：
-  1. infrastructure/ 下新增 AnotherServiceA 类
-  2. service/service_a.py 工厂函数中 return AnotherServiceA(settings)
-  3. routes.py 无需任何修改
-```
+- API 调用应用服务所需的用例接口。
+- 领域实体、值对象、命令和数据结构（协议直接返回或接收的不可变 DTO 除外，如 `CompletionResult`）。
+- 需要共享实现代码的基类。
+- 只在单个函数内部使用、没有替换需求的普通实现细节。
 
-### 8. 反模式：何时不能用 Protocol
-
-以下情况不要用 Protocol，直接用普通抽象类或 Pydantic 模型：
-
-- 需要在运行时做 `isinstance` 检查 → 用 `ABC`
-- 需要共享部分实现代码 → 用 `ABC` + 具体方法
-- 数据结构 / 值对象（只有数据没有行为） → 用 Pydantic `BaseModel`
-
-**判断标准**：Protocol 适合定义"能做什么"（行为契约），不适合定义"是什么"（数据结构）。
+Protocol 只表达“服务层要求基础设施提供什么能力”。协议模块可以定义该能力直接返回或接收的不可变数据类型（如 `CompletionResult`），这类类型属于契约的一部分，不属于共享业务模型。
 
 ## 五、检查清单
 在提交代码前，请确认：
@@ -439,10 +463,108 @@ infrastructure/*.py
 
 □ 新增的子类是否可以无缝替换其父类？
 
-□ 抽象契约是否用 `typing.Protocol` 定义？（行为契约用 Protocol，数据模型用 Pydantic）
+□ 基础设施能力契约是否统一定义在 `service/protocols`，并且只由 Service 消费？
 
-□ 工厂函数返回类型是否为 Protocol 而非具体实现类？
+□ API 和 Domain 是否都没有导入 `service/protocols`？
 
-□ 接口层是否只 import Protocol，绝不 import infrastructure？
+□ Service 类是否通过构造函数依赖 Protocol，而不是直接依赖具体 Infrastructure 类？
 
-□ 依赖注入是否只在组合根（main.py）中完成？
+□ Infrastructure 是否以结构子类型实现 Protocol，并保持方法签名一致？
+
+□ Service 层是否完全没有导入 Infrastructure，也没有承担对象装配？
+
+□ API 是否只调用应用服务、只读引用领域类型，不直接访问 Infrastructure？（`app/logging.py` 属独立横切模块，允许导入）
+
+□ 具体依赖的装配是否只发生在 `app/bootstrap.py` 组合根中？
+
+## 六、Git 协作与发布流程
+
+本项目保留两个长期分支：
+
+| 分支 | 用途 | 部署环境 |
+|------|------|----------|
+| `develop` | 集成分支、日常开发、测试验证 | 测试 ECS |
+| `main` | 生产发布分支 | 生产 ECS |
+
+### 1. 分支保护
+
+`develop`：
+
+- 必须通过 PR，至少 1 个 approval
+- 必需检查：`static-check`、`test`、`journey-test`
+- Allowed merge methods 仅 **Rebase**
+- 禁止直接 push、force push、删除
+- 不启用 `Require linear history`，通过只允许 rebase 保证新提交线性
+
+`main`：
+
+- 必须通过 PR，至少 1 个 approval
+- 必需检查同上
+- Allowed merge methods 仅 **Merge commit**
+- 禁止直接 push、force push、删除
+- 不启用 `Require linear history`；每个发布保留一个 merge commit 作为发布边界
+
+仓库级设置必须同时允许 merge commit 和 rebase merge。
+
+### 2. 日常开发
+
+1. 从最新 `develop` 创建短生命周期分支：
+
+   ```bash
+   git fetch origin
+   git checkout -b feature/<issue>/<slug> origin/develop
+   ```
+
+2. 小步提交，保持 feature 分支线性。
+3. 同步 `develop` 时使用 rebase，禁止把 `develop` merge 进 feature：
+
+   ```bash
+   git fetch origin
+   git rebase origin/develop
+   git push --force-with-lease
+   ```
+
+4. 向 `develop` 提 PR，review 和检查通过后使用 **Rebase and merge**。
+5. 合并后删除 feature 分支。
+
+规则：
+
+- feature 分支不得包含 merge commit。
+- 不要在共享 feature 分支上强制推送而不通知协作者。
+- `develop` 只接受 rebase 合并，保持线性历史。
+
+### 3. 发布流程
+
+1. `develop` 上的改动自动部署测试环境，完成测试验证。
+2. 从 `develop` 向 `main` 提 PR。
+3. PR 通过 approval 和三项必需检查。
+4. 使用 **Create a merge commit** 合并，禁止 squash。
+
+   - `develop` 是长期分支，squash 会产生新 SHA 和永久历史分叉。
+   - 每个发布在 `main` 上形成一个 merge commit，作为发布边界。
+
+5. 在 `main` 上打 release tag，例如 `20261214`，并创建 GitHub Release。
+6. `main` push 触发生产 CD；tag 用于 rollback。
+
+### 4. Hotfix
+
+1. 从 `main` 创建 hotfix 分支。
+2. 修复后向 `main` 提 PR，使用 **Create a merge commit**。
+3. 打 tag，触发生产 CD。
+4. 同步到 `develop`：
+
+   - 从 `develop` 创建同步分支，cherry-pick hotfix commit；
+   - 向 `develop` 提 PR，使用 **Rebase and merge**；
+   - 禁止把 `main` merge 进 `develop`，`develop` 只允许 rebase。
+
+### 5. 禁止事项
+
+- 禁止 squash `develop` → `main`。
+- 禁止把 `develop` merge 进 feature 分支；使用 rebase。
+- 禁止直接 push 或 force push `develop` / `main`。
+- 禁止绕过 PR、approval 或必需检查。
+- 禁止在 `develop` 上制造 merge commit；hotfix 同步使用 cherry-pick + rebase PR。
+
+### 6. 历史遗留
+
+`develop` 历史上可能存在旧的 merge commit；不需要重写历史。新的保护规则从启用之日起约束后续合并。
