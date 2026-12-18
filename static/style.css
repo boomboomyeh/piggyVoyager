@@ -98,11 +98,18 @@ header h1 {
   min-width: 220px;
 }
 
-.search-bar input {
+.search-bar input,
+.search-bar select {
   flex: 1;
   padding: 10px;
   border: 1px solid #f0d9dd;
   border-radius: 12px;
+  background: #fff;
+  color: var(--text);
+}
+
+.search-bar select {
+  flex: 0 0 auto;
 }
 
 header button,
@@ -158,13 +165,23 @@ header button,
   font-size: 14px;
 }
 
-.toolbar button,
-.toolbar select {
+.toolbar button {
   padding: 8px 12px;
   border: none;
   border-radius: 10px;
   background: var(--pink);
   color: #fff;
+}
+
+.toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.toolbar input[type="checkbox"] {
+  accent-color: var(--pink);
 }
 
 .toolbar button:disabled {
@@ -261,4 +278,48 @@ header button,
 .pagination button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.photo-card.clickable {
+  cursor: zoom-in;
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: rgba(35, 25, 25, 0.88);
+}
+
+.lightbox img {
+  max-width: min(92vw, 1400px);
+  max-height: 82vh;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+.lightbox p {
+  color: #fff7f0;
+  font-size: 14px;
+  text-align: center;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
 }
