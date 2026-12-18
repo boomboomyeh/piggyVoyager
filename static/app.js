@@ -184,6 +184,7 @@ function updateSelectionBar() {
   const count = selectedIds.size;
   $("selected-count").textContent = `已选 ${count} 张`;
   $("delete-selected").disabled = count === 0;
+  $("download-selected").disabled = count === 0;
   const selectAll = $("select-all");
   const selectedOnPage = currentPhotos.filter((photo) => selectedIds.has(photo.id)).length;
   selectAll.checked = currentPhotos.length > 0 && selectedOnPage === currentPhotos.length;
@@ -232,6 +233,37 @@ async function deleteSelected() {
     });
     selectedIds.clear();
     await reloadAfterDelete();
+  } catch (err) {
+    setAppError(err.message);
+  }
+}
+
+async function downloadSelected() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return;
+  const format = $("download-format").value;
+  setAppError("");
+  try {
+    const res = await fetch("/api/photos/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids, format }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      const message = (body && body.error && body.error.message) || "下载失败";
+      if (res.status === 401) showLogin();
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "piggyvoyager-photos.zip";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   } catch (err) {
     setAppError(err.message);
   }
@@ -339,6 +371,7 @@ $("prev-page").addEventListener("click", () => loadPhotos(currentPage - 1));
 $("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));
 $("select-all").addEventListener("change", toggleSelectAll);
 $("delete-selected").addEventListener("click", deleteSelected);
+$("download-selected").addEventListener("click", downloadSelected);
 
 async function checkSession() {
   try {

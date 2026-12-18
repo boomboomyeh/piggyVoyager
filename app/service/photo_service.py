@@ -8,6 +8,7 @@ from app.config import Settings
 from app.domain.album import Album
 from app.domain.image_format import ImageFormat, validate_upload
 from app.domain.photo import Photo
+from app.service.photo_archive import ArchiveEntry, plan_archive_entries, stream_zip
 from app.service.protocols.metadata_repository import MetadataRepositoryProtocol
 from app.service.protocols.photo_storage import PhotoStorageProtocol
 
@@ -123,6 +124,22 @@ class PhotoService:
         if key is None:
             return None
         return await self._storage.get_photo(key)
+
+    def plan_archive(self, photo_ids: list[UUID], archive_format: str) -> list[ArchiveEntry]:
+        """Plan ZIP entries for existing photos and the requested download format."""
+        photos = [
+            photo
+            for photo_id in dict.fromkeys(photo_ids)
+            if (photo := self._album.get(photo_id)) is not None
+        ]
+        if not photos:
+            return []
+        return plan_archive_entries(photos, archive_format)
+
+    async def stream_archive(self, entries: list[ArchiveEntry]) -> AsyncIterator[bytes]:
+        """Stream a ZIP archive for the given planned entries."""
+        async for chunk in stream_zip(entries, self._storage):
+            yield chunk
 
 
 def _build_r2_key(photo_id: UUID, taken_at: datetime | None, image_format: ImageFormat) -> str:

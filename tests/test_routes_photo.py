@@ -1,3 +1,6 @@
+import io
+import zipfile
+
 from fastapi.testclient import TestClient
 
 from tests.helpers import make_image_bytes
@@ -189,3 +192,36 @@ def test_batch_delete_photo(client: TestClient) -> None:
     assert sorted(data["deleted"]) == sorted(ids)
     assert data["missing"] == [missing_id]
     assert client.get("/api/photos").json()["data"] == []
+
+
+def test_batch_download_returns_zip(client: TestClient) -> None:
+    _login(client)
+    first = make_image_bytes(color=(10, 20, 30))
+    second = make_image_bytes("PNG", color=(40, 50, 60))
+    ids = []
+    for name, image, mime in (("same.jpg", first, "image/jpeg"), ("same.png", second, "image/png")):
+        resp = client.post("/api/photos", files={"file": (name, image, mime)})
+        ids.append(resp.json()["data"]["id"])
+
+    resp = client.post("/api/photos/download", json={"ids": ids, "format": "original"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as archive:
+        names = archive.namelist()
+        assert sorted(names) == ["same.jpg", "same.png"]
+        assert archive.read("same.jpg") == first
+        assert archive.read("same.png") == second
+
+    fallback = client.post("/api/photos/download", json={"ids": ids, "format": "webp"})
+    assert fallback.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(fallback.content)) as archive:
+        assert sorted(archive.namelist()) == ["same.jpg", "same.png"]
+
+
+def test_batch_download_unknown_ids_returns_404(client: TestClient) -> None:
+    _login(client)
+    resp = client.post(
+        "/api/photos/download",
+        json={"ids": ["12345678-1234-5678-1234-567812345678"], "format": "original"},
+    )
+    assert resp.status_code == 404
