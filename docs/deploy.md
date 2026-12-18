@@ -81,7 +81,41 @@ Cloudflare R2（S3 兼容）
 
 GitHub Environments：`cd-prod.yml` 使用 `environment: production`（当前无 protection rules，用于记录部署环境）。
 
-### 2.4 本地工具
+### 2.4 R2 CORS（M10 直连上传/下载必需）
+
+浏览器直连 R2 的 presigned URL 必须配置 Bucket CORS。生产/测试桶已配置以下规则（如重建桶需重新设置）：
+
+- 生产桶 `piggyvoyager-photos`：`AllowedOrigins` 仅 `https://piggyvoyager.app`
+- 测试桶 `piggyvoyager-photos-test`：`AllowedOrigins` 包含 `https://test.piggyvoyager.app`、`http://localhost:8000`、`http://127.0.0.1:8000`
+- 两个桶：`allowed.methods = GET, HEAD, PUT`，`allowed.headers = Content-Type, Range`，`exposeHeaders = ETag, Content-Length, Content-Range`
+
+通过 wrangler CLI 设置（`$TEMP/cors.json` 内容示例）：
+
+```json
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": ["https://piggyvoyager.app"],
+        "methods": ["GET", "HEAD", "PUT"],
+        "headers": ["Content-Type", "Range"]
+      },
+      "exposeHeaders": ["ETag", "Content-Length", "Content-Range"],
+      "maxAgeSeconds": 3600
+    }
+  ]
+}
+```
+
+```powershell
+npx wrangler r2 bucket cors set piggyvoyager-photos --file prod-cors.json -y
+npx wrangler r2 bucket cors set piggyvoyager-photos-test --file test-cors.json -y
+npx wrangler r2 bucket cors list piggyvoyager-photos-test
+```
+
+> 注意 wrangler 使用 Cloudflare REST API 格式（`rules[].allowed.origins/methods/headers`），不是 AWS S3 的 `AllowedOrigins` 顶层格式。
+
+### 2.5 本地工具
 
 | 工具 | 用途 | 版本 |
 |------|------|------|
@@ -223,11 +257,13 @@ npx wrangler deploy --env test --dry-run
 
 1. 访问 https://piggyvoyager.app 与 https://test.piggyvoyager.app，返回 200
 2. 用对应环境 `AUTH_PASSWORD` 登录
-3. 上传一张照片 → 列表可见 → 点击可查看原图（流式返回）
-4. 用 `keyword` 搜索确认命中
-5. 无痕窗口访问 `/api/photos`、`/api/session`，确认返回 401
-6. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
-7. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
+3. 上传照片（多选/拖入）：浏览器直连 R2 PUT 原图 → confirm 成功 → 列表出现「转换中」→ 完成后显示缩略图 WebP
+4. 点击缩略图打开灯箱，确认加载浏览图 WebP；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
+5. 勾选照片，测试多格式下载（原图/WebP/标准 JPEG）生成的 ZIP 内容与回退规则；测试单个/批量删除
+6. 用 `keyword` 与格式下拉框筛选确认命中
+7. 无痕窗口访问 `/api/photos`、`/api/session`，确认返回 401
+8. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
+9. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
 
 > Windows 本机 curl 若出现 `CRYPT_E_REVOCATION_OFFLINE`，可加 `--ssl-no-revoke` 跳过本机 CRL 检查；浏览器不受影响。
 
@@ -286,6 +322,9 @@ npx wrangler dev --env test
 | 列表偶发不一致/数据丢失 | 确认 `max_instances` 仍为 `1`；确认没有旧 Worker 指向同一 R2 桶 |
 | 登录后 Cookie 未生效 | 线上 `COOKIE_SECURE=true` 且必须走 HTTPS；检查浏览器是否拦截 Cookie |
 | CR2/HEIF 转换很慢或容器被 OOM | 图像解码/编码占用额外内存；确认只处理少量并发任务，必要时将 `instance_type` 从 `basic` 升级 |
+| 浏览器直传/下载报 CORS 错误 | 检查对应桶 CORS 是否包含当前站点 Origin（本地为 `http://localhost:8000` / `http://127.0.0.1:8000`）及 `GET/HEAD/PUT`、`Content-Type`、`Range` |
+| presigned URL 返回 403 / ExpiredRequest | URL 默认 3600 秒过期，刷新页面重新获取；确认电脑时钟准确 |
+| 上传后 confirm 报「文件内容与扩展名不匹配」 | 前端上传时须按 presign 返回的 `headers`（`Content-Type`）PUT，且文件实际格式与扩展名一致 |
 | 自定义域名无法访问 | 确认域名 Zone 已激活、`routes` 已声明 `custom_domain: true`、部署日志已创建域名 |
 | 本地 `wrangler dev` 起容器失败 | 确认 Docker 已启动；命令是否带 `--env test`；`.dev.vars` 是否齐全 |
 | 部署时报 Actions 权限错误 | 检查 `CLOUDFLARE_API_TOKEN` 是否包含 Workers Scripts:Edit、Workers Containers:Edit 等权限 |

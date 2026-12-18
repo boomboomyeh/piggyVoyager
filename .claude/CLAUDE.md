@@ -253,7 +253,7 @@ piggyVoyager/
 │   │   └── routes_photo.py      # /api/photos 列表/搜索/上传/批量/删除/下载/取图
 │   ├── service/                 # 应用层：用例编排 + 能力协议
 │   │   ├── __init__.py          # 仅包标识，不装配对象
-│   │   ├── photo_service.py     # PhotoService：上传/校验/元数据/流式取图/删除/下载规划
+│   │   ├── photo_service.py     # PhotoService：上传/presign/confirm/校验/元数据/取图/删除/下载链接/展示 URL
 │   │   ├── photo_archive.py     # 批量下载条目规划与流式 ZIP 打包
 │   │   ├── conversion_service.py # 异步图片转换队列 / worker / 启动恢复
 │   │   ├── album_service.py     # AlbumService：列表/搜索
@@ -270,7 +270,7 @@ piggyVoyager/
 │       ├── r2_metadata_repository.py # MetadataRepositoryProtocol 实现
 │       ├── pillow_image_converter.py # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
 │       └── cookie_auth.py       # AuthProtocol 实现
-├── static/                      # 静态前端（index.html / app.js / style.css）
+├── static/                      # 静态前端（index.html / app.js / zip.js / style.css）
 ├── src/index.ts                 # Cloudflare Worker 入口：转发请求到 Container
 ├── tests/                       # 单元测试
 ├── docs/                        # design.md / deploy.md / development-plan.md

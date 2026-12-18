@@ -12,11 +12,12 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`develop`（M9 已通过 PR #6 合并，`342cc07`）
-- 最近发布：M8 + M9 已部署测试环境；`main` 仍为 `18c5b89`（M7），M8 与 M9 一起择机发布生产
-- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状）
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 95 passed）、`npx tsc --noEmit`
+- 当前开发分支：`feat/m10`（基于 `develop` `342cc07`，M10 全部实现完成，待部署测试环境验证）
+- 最近发布：M8 + M9 已部署测试环境（`develop` = `342cc07`）；`main` 仍为 `18c5b89`（M7），M8/M9/M10 择机一起发布生产
+- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 110 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）
+- R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
 
 ---
 
@@ -32,7 +33,8 @@
 | M6 | 双环境与 CI/CD：production/test、自定义域名、GitHub Actions、分支保护 | ✅ 已完成 | 2026-12-18 |
 | M7 | 架构与文档整理：组合根迁移、流式取图、会话过期、文档拆分、observability | ✅ 已完成 | 2026-12-18 经 PR #3 → `develop`、PR #4 → `main` 发布上线 |
 | M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ✅ 已完成 | 2026-12-18 合并 `develop`（`2ec2246`）并在测试环境验证 |
-| M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 在 `feat/album-enhancements` 完成 6 步，95 passed + tsc 通过，待合并测试环境验证 |
+| M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 经 PR #6 合并 `develop`（`342cc07`）并部署测试环境 |
+| M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 分支 `feat/m10`，5 步全部完成，110 passed + tsc，待部署测试环境验证 |
 
 ---
 
@@ -103,7 +105,7 @@
 
 ---
 
-## M10 前端体验与传输链路优化（进行中，分支 `feat/m10`）
+## M10 前端体验与传输链路优化（已完成，分支 `feat/m10`，待部署测试环境验证）
 
 用户反馈与需求记录（2026-12-18，M9 测试环境验证后）：
 
@@ -143,7 +145,7 @@
 | 10.2 | R2 presigned 直传：`R2Client` presign/head/prefix；上传 presign + confirm 接口与魔数/大小校验 | ✅ 已完成 | `R2Client` 新增 `presign_get`/`presign_put`/`head`/`get_prefix`（aioboto3 异步签名）；`PhotoStorageProtocol`/Fake 同步；`PhotoService.presign_uploads`/`confirm_upload`（校验 key/大小/魔数，失败删除对象、索引失败回滚）；新增 `POST /api/photos/presign` 与 `/api/photos/confirm`；补 UT |
 | 10.3 | R2 presigned 直链与筛选：列表返回缩略/浏览图 presigned URL；下载多格式链接接口；`format` 筛选 | ✅ 已完成 | 列表/详情返回 `thumb_url`/`display_url` presigned GET URL；`PhotoService.create_download_links` + `POST /api/photos/download-links`（多格式、同图同 key 去重、回退原图）；`Photo.source_format` + `SearchQuery.source_format` + `GET /api/photos?format=`；补 UT |
 | 10.4 | 前端适配：网格缩略图直连、灯箱浏览图、旧图占位、多格式下载（前端 ZIP）、直传上传、格式筛选 UI | ✅ 已完成 | 网格只加载 `thumb_url`（直连 R2），点击打开灯箱加载 `display_url`；旧/无 WebP 照片显示占位不加载原图；上传改为 presign → 直传 R2 → confirm；下载改为多格式勾选（原图/WebP/标准 JPEG）→ presigned GET 直连 + `static/zip.js` 前端生成 ZIP；新增格式筛选下拉框；`node --check` 与客户端 ZIP 单测通过 |
-| 10.5 | 文档同步、R2 CORS 配置说明与最终验证 | ⏳ 待办 | - |
+| 10.5 | 文档同步、R2 CORS 配置说明与最终验证 | ✅ 已完成 | `design.md`/`deploy.md`/`README.md`/`CLAUDE.md` 同步 M10 结构与 API/直连/CORS 说明；两个 R2 桶 CORS 已配置（测试含 test 域名+localhost，生产含 prod 域名）；ruff/format/mypy/pytest（110 passed）/tsc/node check 全绿 |
 
 ---
 
