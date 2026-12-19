@@ -8,7 +8,7 @@ from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
 from app.service.conversion_service import ConversionService
 from app.service.protocols.image_converter import ConversionResult
-from tests.helpers import FakeR2Client, make_image_bytes
+from tests.helpers import FakeGeocoder, FakeR2Client, make_image_bytes
 
 
 class _FakeConverter:
@@ -55,6 +55,15 @@ async def _wait_for_status(album: Album, photo_id: object, status: str) -> Photo
     raise AssertionError(f"photo status did not become {status}")
 
 
+async def _wait_for_location(album: Album, photo_id: object, location: str) -> Photo:
+    for _ in range(200):
+        photo = album.get(photo_id)  # type: ignore[arg-type]
+        if photo is not None and photo.location == location:
+            return photo
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"photo location did not become {location}")
+
+
 def test_conversion_worker_produces_variants_and_saves_index() -> None:
     async def _run() -> None:
         client = FakeR2Client()
@@ -70,6 +79,7 @@ def test_conversion_worker_produces_variants_and_saves_index() -> None:
             asyncio.Lock(),
             _FakeConverter(),
             _FakeExifExtractor(),
+            FakeGeocoder(),
         )
         service.start()
         service.enqueue(photo.id)
@@ -99,6 +109,7 @@ def test_conversion_worker_marks_failed_on_error() -> None:
             asyncio.Lock(),
             _FakeConverter(fail=True),
             _FakeExifExtractor(),
+            FakeGeocoder(),
         )
         service.start()
         service.enqueue(photo.id)
@@ -125,6 +136,7 @@ def test_conversion_worker_fills_exif_geo() -> None:
             asyncio.Lock(),
             _FakeConverter(),
             _FakeExifExtractor(point),
+            FakeGeocoder(reverse_result=None),
         )
         service.start()
         service.enqueue(photo.id)
@@ -152,6 +164,7 @@ def test_conversion_worker_keeps_existing_geo() -> None:
             asyncio.Lock(),
             _FakeConverter(),
             _FakeExifExtractor(extracted),
+            FakeGeocoder(),
         )
         service.start()
         service.enqueue(photo.id)
@@ -177,6 +190,7 @@ def test_conversion_worker_ignores_exif_failure() -> None:
             asyncio.Lock(),
             _FakeConverter(),
             _FakeExifExtractor(fail=True),
+            FakeGeocoder(),
         )
         service.start()
         service.enqueue(photo.id)
@@ -185,6 +199,92 @@ def test_conversion_worker_ignores_exif_failure() -> None:
 
         assert ready.geo is None
         assert ready.processing_status == "ready"
+
+    asyncio.run(_run())
+
+
+def test_conversion_worker_fills_location_from_exif_geo() -> None:
+    async def _run() -> None:
+        client = FakeR2Client()
+        photo = _pending_photo()
+        client.objects[photo.r2_key] = (make_image_bytes(), "image/jpeg")
+        album = Album([photo])
+        point = GeoPoint(latitude=35.6762, longitude=139.6503)
+        geocoder = FakeGeocoder(reverse_result="东京都")
+        service = ConversionService(
+            album,
+            R2PhotoStorage(client),
+            R2MetadataRepository(client, "index.json"),
+            asyncio.Lock(),
+            _FakeConverter(),
+            _FakeExifExtractor(point),
+            geocoder,
+        )
+        service.start()
+        service.enqueue(photo.id)
+        updated = await _wait_for_location(album, photo.id, "东京都")
+        await service.stop()
+
+        assert updated.geo == point
+        assert updated.location_source == "exif"
+        assert geocoder.reverse_points == [point]
+
+    asyncio.run(_run())
+
+
+def test_conversion_worker_keeps_existing_location() -> None:
+    async def _run() -> None:
+        client = FakeR2Client()
+        photo = _pending_photo().model_copy(update={"location": "Existing"})
+        client.objects[photo.r2_key] = (make_image_bytes(), "image/jpeg")
+        album = Album([photo])
+        point = GeoPoint(latitude=35.6762, longitude=139.6503)
+        geocoder = FakeGeocoder(reverse_result="东京都")
+        service = ConversionService(
+            album,
+            R2PhotoStorage(client),
+            R2MetadataRepository(client, "index.json"),
+            asyncio.Lock(),
+            _FakeConverter(),
+            _FakeExifExtractor(point),
+            geocoder,
+        )
+        service.start()
+        service.enqueue(photo.id)
+        ready = await _wait_for_status(album, photo.id, "ready")
+        await service.stop()
+
+        assert ready.location == "Existing"
+        assert geocoder.reverse_points == []
+
+    asyncio.run(_run())
+
+
+def test_conversion_worker_ignores_reverse_geocoding_failure() -> None:
+    async def _run() -> None:
+        client = FakeR2Client()
+        photo = _pending_photo()
+        client.objects[photo.r2_key] = (make_image_bytes(), "image/jpeg")
+        album = Album([photo])
+        point = GeoPoint(latitude=35.6762, longitude=139.6503)
+        service = ConversionService(
+            album,
+            R2PhotoStorage(client),
+            R2MetadataRepository(client, "index.json"),
+            asyncio.Lock(),
+            _FakeConverter(),
+            _FakeExifExtractor(point),
+            FakeGeocoder(fail=True),
+        )
+        service.start()
+        service.enqueue(photo.id)
+        ready = await _wait_for_status(album, photo.id, "ready")
+        await asyncio.sleep(0.02)
+        await service.stop()
+
+        assert ready.processing_status == "ready"
+        assert ready.geo == point
+        assert ready.location is None
 
     asyncio.run(_run())
 
@@ -206,6 +306,7 @@ def test_recover_pending_enqueues_unfinished_photos() -> None:
             asyncio.Lock(),
             _FakeConverter(),
             _FakeExifExtractor(),
+            FakeGeocoder(),
         )
         service.recover_pending()
         assert service._queued == {pending.id, processing.id}  # type: ignore[attr-defined]
