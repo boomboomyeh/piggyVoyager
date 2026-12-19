@@ -7,6 +7,23 @@ const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "cr2", "heic",
 const MAPS_SCRIPT_TIMEOUT_MS = 10000;
 const DEFAULT_MAP_CENTER = { lat: 20, lng: 0 };
 const DEFAULT_MAP_ZOOM = 2;
+const OVERVIEW_SLIDE_INTERVAL_MS = 3000;
+const OVERVIEW_MAP_STYLES = [
+  { elementType: "geometry", stylers: [{ color: "#f4ede3" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#6f5e62" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#fffdf9" }] },
+  {
+    featureType: "administrative.country",
+    elementType: "geometry.stroke",
+    stylers: [{ color: "#d7c6bb" }],
+  },
+  { featureType: "landscape.natural", elementType: "geometry", stylers: [{ color: "#eee3d3" }] },
+  { featureType: "poi", stylers: [{ visibility: "off" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#fffdf9" }] },
+  { featureType: "road", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#d9e7e4" }] },
+];
 
 let currentPage = 0;
 let hasNextPage = false;
@@ -14,7 +31,22 @@ let pollTimer = null;
 let currentPhotos = [];
 let places = [];
 let activePlace = null;
+let placesView = "cards";
 let organizeMode = false;
+let overviewMap = null;
+let overviewMaps = null;
+let overviewMapPromise = null;
+let overviewMapState = "idle";
+let overviewMarkers = [];
+let overviewSelectedKey = null;
+let overviewLoadedKey = null;
+let overviewLoadedCover = "";
+let overviewDetailToken = 0;
+let overviewSlidePhotos = [];
+let overviewSlideIndex = 0;
+let overviewSlideTimer = null;
+let overviewSlideshowHovered = false;
+let overviewSlideshowFocused = false;
 let lightboxPhoto = null;
 let lightboxPhotos = [];
 let lightboxIndex = -1;
@@ -85,6 +117,10 @@ function formatFileSize(bytes) {
   return `${bytes} B`;
 }
 
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
 function ensureRuntimeConfig() {
   if (!mapsConfigPromise) {
     mapsConfigPromise = api("/api/config")
@@ -117,6 +153,18 @@ function showLogin() {
   $("app-view").classList.remove("organize-mode");
   $("organize-toggle").textContent = "整理照片";
   $("organize-toggle").setAttribute("aria-pressed", "false");
+  stopOverviewSlideshow();
+  overviewDetailToken += 1;
+  overviewSlidePhotos = [];
+  overviewSlideIndex = 0;
+  overviewSelectedKey = null;
+  overviewLoadedKey = null;
+  overviewLoadedCover = "";
+  placesView = "cards";
+  updatePlacesViewButtons();
+  $("places-overview").classList.add("hidden");
+  for (const marker of overviewMarkers) marker.overlay.setMap(null);
+  overviewMarkers = [];
   mapsConfigPromise = null;
   selectedIds.clear();
   currentPhotos = [];
@@ -245,9 +293,6 @@ function renderPlaceSelection() {
 function renderPlaces() {
   const grid = $("places-grid");
   grid.innerHTML = "";
-  const empty = places.length === 0;
-  grid.classList.toggle("hidden", empty);
-  $("places-empty").classList.toggle("hidden", !empty);
   for (const place of places) {
     const card = document.createElement("button");
     card.type = "button";
@@ -285,6 +330,7 @@ function renderPlaces() {
     });
     grid.appendChild(card);
   }
+  updatePlacesViewVisibility();
 }
 
 async function loadPlaces() {
@@ -292,9 +338,514 @@ async function loadPlaces() {
     const data = await api("/api/places");
     places = (data && data.places) || [];
     renderPlaceSelection();
+    refreshOverview();
   } catch (err) {
     setAppError(err.message);
   }
+}
+
+function namedPlaces() {
+  return places.filter((place) => place.location !== null);
+}
+
+function updatePlacesViewButtons() {
+  const overview = placesView === "overview";
+  $("places-view-cards").classList.toggle("active", !overview);
+  $("places-view-cards").setAttribute("aria-pressed", String(!overview));
+  $("places-view-overview").classList.toggle("active", overview);
+  $("places-view-overview").setAttribute("aria-pressed", String(overview));
+}
+
+function updatePlacesViewVisibility() {
+  const hasPlaces = places.length > 0;
+  $("places-view-switch").classList.toggle("hidden", !hasPlaces);
+  const overview = placesView === "overview" && hasPlaces;
+  $("places-grid").classList.toggle("hidden", overview || !hasPlaces);
+  $("places-empty").classList.toggle("hidden", overview || hasPlaces);
+  $("places-overview").classList.toggle("hidden", !overview);
+}
+
+function setPlacesView(view) {
+  placesView = view === "overview" ? "overview" : "cards";
+  updatePlacesViewButtons();
+  updatePlacesViewVisibility();
+  if (placesView === "overview") {
+    overviewSlideshowHovered = false;
+    overviewSlideshowFocused = false;
+    refreshOverview();
+    return;
+  }
+  stopOverviewSlideshow();
+  overviewDetailToken += 1;
+  overviewLoadedKey = null;
+  overviewLoadedCover = "";
+}
+
+function refreshOverview() {
+  renderOverviewStats();
+  if (placesView !== "overview" || places.length === 0) {
+    stopOverviewSlideshow();
+    return;
+  }
+  const named = namedPlaces();
+  if (!named.length) {
+    stopOverviewSlideshow();
+    overviewDetailToken += 1;
+    overviewSelectedKey = null;
+    overviewLoadedKey = null;
+    overviewLoadedCover = "";
+    overviewSlidePhotos = [];
+    renderOverviewDetailEmpty(
+      "还没有带地点的照片",
+      "上传后会自动记录地点，在这里形成你们的足迹总览。",
+    );
+    updateOverviewPinSelection();
+    setOverviewMapState("empty", "还没有带地点的照片，上传后会在地图上留下足迹");
+    return;
+  }
+  let selected = named.find((place) => place.location === overviewSelectedKey);
+  if (!selected) selected = named.find((place) => place.geo) || named[0];
+  const coverKey = selected.cover_thumb_url || "";
+  if (
+    overviewSelectedKey !== selected.location ||
+    overviewLoadedKey !== selected.location ||
+    overviewLoadedCover !== coverKey
+  ) {
+    selectOverviewPlace(selected);
+  } else {
+    updateOverviewDetailMeta(selected);
+    updateOverviewPinSelection();
+    if (!overviewSlideTimer) startOverviewSlideshow();
+  }
+  if (named.some((place) => place.geo)) {
+    ensureOverviewMap();
+  } else {
+    setOverviewMapState("empty");
+  }
+}
+
+function renderOverviewStats() {
+  const named = namedPlaces();
+  const totalPhotos = places.reduce((sum, place) => sum + place.photo_count, 0);
+  const unplacedPhotos = places
+    .filter((place) => place.location === null)
+    .reduce((sum, place) => sum + place.photo_count, 0);
+  $("overview-stat-places").textContent = String(named.length);
+  $("overview-stat-photos").textContent = String(totalPhotos);
+  $("overview-stat-range").textContent = formatOverviewRange(places);
+  $("overview-stat-unplaced").textContent = String(unplacedPhotos);
+}
+
+function formatOverviewRange(placeList) {
+  const times = [];
+  for (const place of placeList) {
+    for (const value of [place.start_at, place.end_at]) {
+      if (!value) continue;
+      const date = new Date(value);
+      if (!Number.isNaN(date.getTime())) times.push(date.getTime());
+    }
+  }
+  if (!times.length) return "—";
+  const minYear = new Date(Math.min(...times)).getFullYear();
+  const maxYear = new Date(Math.max(...times)).getFullYear();
+  return minYear === maxYear ? String(minYear) : `${minYear} – ${maxYear}`;
+}
+
+function renderOverviewDetailEmpty(title, hint) {
+  $("overview-detail-empty").classList.remove("hidden");
+  $("overview-detail-content").classList.add("hidden");
+  $("overview-empty-title").textContent = title;
+  $("overview-empty-hint").textContent = hint;
+}
+
+function updateOverviewDetailMeta(place) {
+  $("overview-detail-title").textContent = place.location || "未标记地点";
+  $("overview-detail-date").textContent = formatPlaceDates(place) || "日期未记录";
+  $("overview-detail-count").textContent = `${place.photo_count} 张照片`;
+  $("overview-view-photos").textContent = `查看这 ${place.photo_count} 张照片`;
+}
+
+function renderOverviewDetailShell(place) {
+  $("overview-detail-empty").classList.add("hidden");
+  $("overview-detail-content").classList.remove("hidden");
+  updateOverviewDetailMeta(place);
+  $("overview-detail-note").textContent = "正在翻找这段旅途的照片…";
+  const image = $("overview-slide-image");
+  image.classList.add("hidden");
+  image.classList.remove("visible");
+  image.removeAttribute("src");
+  const placeholder = $("overview-slide-placeholder");
+  placeholder.textContent = "加载中…";
+  placeholder.classList.remove("hidden");
+  $("overview-slide-prev").classList.add("hidden");
+  $("overview-slide-next").classList.add("hidden");
+  $("overview-slide-dots").innerHTML = "";
+}
+
+function selectOverviewPlace(place, options = {}) {
+  overviewSelectedKey = place.location;
+  overviewLoadedKey = place.location;
+  overviewLoadedCover = place.cover_thumb_url || "";
+  stopOverviewSlideshow();
+  overviewDetailToken += 1;
+  overviewSlidePhotos = [];
+  overviewSlideIndex = 0;
+  overviewSlideshowHovered = false;
+  overviewSlideshowFocused = false;
+  renderOverviewDetailShell(place);
+  updateOverviewPinSelection();
+  loadOverviewPlacePhotos(place);
+  if (options.scrollDetail && window.matchMedia("(max-width: 960px)").matches) {
+    $("overview-detail").scrollIntoView({
+      block: "start",
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }
+}
+
+async function loadOverviewPlacePhotos(place) {
+  const token = overviewDetailToken;
+  try {
+    const params = new URLSearchParams();
+    if (place.location === null) params.set("unplaced", "true");
+    else params.set("location", place.location);
+    params.set("limit", "100");
+    params.set("offset", "0");
+    const photos = await api(`/api/photos?${params.toString()}`);
+    if (token !== overviewDetailToken) return;
+    const matched = (photos || []).filter((photo) =>
+      place.location === null
+        ? !(photo.location || "").trim()
+        : (photo.location || "").trim() === place.location,
+    );
+    const previewable = matched
+      .filter((photo) => photo.display_url || photo.thumb_url)
+      .slice(0, 12);
+    overviewSlidePhotos = previewable;
+    overviewSlideIndex = 0;
+    if (!previewable.length) {
+      $("overview-slide-image").classList.add("hidden");
+      const placeholder = $("overview-slide-placeholder");
+      placeholder.textContent = matched.length ? "这组照片还没有可预览的图片" : "暂时找不到这组照片";
+      placeholder.classList.remove("hidden");
+      $("overview-detail-note").textContent = matched[0]?.caption || "这段回忆还没有写下备注。";
+      return;
+    }
+    renderOverviewSlide();
+    startOverviewSlideshow();
+  } catch (err) {
+    if (token !== overviewDetailToken) return;
+    $("overview-slide-image").classList.add("hidden");
+    const placeholder = $("overview-slide-placeholder");
+    placeholder.textContent = "照片预览加载失败";
+    placeholder.classList.remove("hidden");
+    $("overview-detail-note").textContent = err.message;
+  }
+}
+
+function renderOverviewSlide() {
+  const photo = overviewSlidePhotos[overviewSlideIndex];
+  if (!photo) return;
+  const source = photo.display_url || photo.thumb_url;
+  const image = $("overview-slide-image");
+  const placeholder = $("overview-slide-placeholder");
+  placeholder.classList.add("hidden");
+  image.classList.remove("hidden", "visible");
+  image.alt = photo.caption || photo.location || `旅行照片 ${overviewSlideIndex + 1}`;
+  image.onload = () => image.classList.add("visible");
+  image.onerror = () => {
+    image.classList.add("hidden");
+    placeholder.textContent = "预览加载失败";
+    placeholder.classList.remove("hidden");
+  };
+  image.src = source;
+  if (image.complete && image.naturalWidth > 0) image.classList.add("visible");
+  const multiple = overviewSlidePhotos.length > 1;
+  $("overview-slide-prev").classList.toggle("hidden", !multiple);
+  $("overview-slide-next").classList.toggle("hidden", !multiple);
+  const dots = $("overview-slide-dots");
+  dots.innerHTML = "";
+  if (multiple) {
+    overviewSlidePhotos.forEach((item, index) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className = index === overviewSlideIndex ? "overview-slide-dot active" : "overview-slide-dot";
+      dot.setAttribute("aria-label", `第 ${index + 1} 张照片`);
+      dot.setAttribute("aria-pressed", String(index === overviewSlideIndex));
+      dot.addEventListener("click", () => {
+        overviewSlideIndex = index;
+        renderOverviewSlide();
+        startOverviewSlideshow();
+      });
+      dots.appendChild(dot);
+    });
+  }
+  $("overview-detail-note").textContent = photo.caption || "这段回忆还没有写下备注。";
+}
+
+function stepOverviewSlide(delta) {
+  if (overviewSlidePhotos.length < 2) return;
+  overviewSlideIndex =
+    (overviewSlideIndex + delta + overviewSlidePhotos.length) % overviewSlidePhotos.length;
+  renderOverviewSlide();
+  startOverviewSlideshow();
+}
+
+function stopOverviewSlideshow() {
+  if (overviewSlideTimer) {
+    clearInterval(overviewSlideTimer);
+    overviewSlideTimer = null;
+  }
+}
+
+function startOverviewSlideshow() {
+  stopOverviewSlideshow();
+  if (overviewSlidePhotos.length < 2) return;
+  if (prefersReducedMotion() || overviewSlideshowHovered || overviewSlideshowFocused) return;
+  overviewSlideTimer = setInterval(() => {
+    overviewSlideIndex = (overviewSlideIndex + 1) % overviewSlidePhotos.length;
+    renderOverviewSlide();
+  }, OVERVIEW_SLIDE_INTERVAL_MS);
+}
+
+function viewOverviewPlacePhotos() {
+  const place = namedPlaces().find((item) => item.location === overviewSelectedKey);
+  if (!place) return;
+  activePlace = place;
+  $("search-input").value = "";
+  setPlacesView("cards");
+  renderPlaceSelection();
+  loadPhotos(0);
+  const target = document.querySelector(".photos-section");
+  if (target) {
+    target.scrollIntoView({
+      block: "start",
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }
+}
+
+function setOverviewMapState(state, message = "") {
+  overviewMapState = state;
+  const wrap = $("places-map-wrap");
+  wrap.classList.remove("map-ready", "map-unavailable");
+  const status = $("places-map-status");
+  if (state === "ready") {
+    wrap.classList.add("map-ready");
+  } else if (state === "unavailable") {
+    wrap.classList.add("map-unavailable");
+    status.textContent = message || "地图暂不可用，可以先从地点列表浏览";
+  } else if (state === "empty") {
+    wrap.classList.add("map-unavailable");
+    status.textContent = message || "还没有带坐标的足迹，可以先从地点列表浏览";
+  } else {
+    status.textContent = "地图加载中…";
+  }
+  updateOverviewFallbackList();
+}
+
+function updateOverviewFallbackList() {
+  const block = $("overview-list-block");
+  const named = namedPlaces();
+  if (!named.length) {
+    block.classList.add("hidden");
+    return;
+  }
+  block.classList.remove("hidden");
+  $("overview-list-title").textContent = "全部足迹";
+  const list = $("overview-location-list");
+  list.innerHTML = "";
+  for (const place of named) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "overview-list-item";
+    button.dataset.placeKey = place.location || "";
+    const active = place.location === overviewSelectedKey;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+    const cover = document.createElement("span");
+    cover.className = "overview-list-cover";
+    if (place.cover_thumb_url) {
+      const img = document.createElement("img");
+      img.src = place.cover_thumb_url;
+      img.alt = "";
+      img.loading = "lazy";
+      cover.appendChild(img);
+    } else {
+      cover.textContent = "足迹";
+    }
+    const info = document.createElement("span");
+    info.className = "overview-list-info";
+    const name = document.createElement("span");
+    name.className = "overview-list-name";
+    name.textContent = place.location || "未标记地点";
+    const meta = document.createElement("span");
+    meta.className = "overview-list-meta";
+    meta.textContent = [
+      place.geo ? null : "未定位",
+      place.photo_count + " 张",
+      formatPlaceDates(place),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    info.append(name, meta);
+    button.append(cover, info);
+    button.addEventListener("click", () => selectOverviewPlace(place, { scrollDetail: true }));
+    list.appendChild(button);
+  }
+  updateOverviewPinSelection();
+}
+
+function updateOverviewPinSelection() {
+  for (const marker of overviewMarkers) {
+    if (marker.overlay && marker.overlay.pinElement) {
+      marker.overlay.pinElement.classList.toggle(
+        "selected",
+        marker.place.location === overviewSelectedKey,
+      );
+    }
+  }
+  document.querySelectorAll(".overview-list-item").forEach((button) => {
+    const active = button.dataset.placeKey === overviewSelectedKey;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function ensureOverviewMap() {
+  if (overviewMap) {
+    if (overviewMaps && overviewMaps.event) overviewMaps.event.trigger(overviewMap, "resize");
+    syncOverviewPins();
+    return Promise.resolve();
+  }
+  if (overviewMapPromise) return overviewMapPromise;
+  setOverviewMapState("loading");
+  const loadPromise = (async () => {
+    let maps;
+    try {
+      const apiKey = await ensureRuntimeConfig();
+      maps = await loadGoogleMaps(apiKey);
+    } catch {
+      setOverviewMapState("unavailable");
+      return;
+    }
+    if (placesView !== "overview" || $("places-overview").classList.contains("hidden")) return;
+    try {
+      const map = new maps.Map($("places-map"), {
+        center: DEFAULT_MAP_CENTER,
+        zoom: DEFAULT_MAP_ZOOM,
+        styles: OVERVIEW_MAP_STYLES,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: false,
+        zoomControl: true,
+      });
+      overviewMaps = maps;
+      overviewMap = map;
+      syncOverviewPins();
+    } catch {
+      setOverviewMapState("unavailable");
+    }
+  })();
+  overviewMapPromise = loadPromise.finally(() => {
+    overviewMapPromise = null;
+  });
+  return overviewMapPromise;
+}
+
+function syncOverviewPins() {
+  for (const marker of overviewMarkers) marker.overlay.setMap(null);
+  overviewMarkers = [];
+  if (!overviewMap || !overviewMaps) return;
+  const pins = namedPlaces().filter((place) => place.geo);
+  if (!pins.length) {
+    setOverviewMapState("empty");
+    return;
+  }
+  setOverviewMapState("ready");
+  const bounds = new overviewMaps.LatLngBounds();
+  for (const place of pins) {
+    const overlay = createOverviewPin(place);
+    overviewMarkers.push({ place, overlay });
+    bounds.extend({ lat: place.geo.latitude, lng: place.geo.longitude });
+  }
+  if (pins.length === 1) {
+    const only = pins[0].geo;
+    overviewMap.setCenter({ lat: only.latitude, lng: only.longitude });
+    overviewMap.setZoom(11);
+  } else {
+    overviewMap.fitBounds(bounds, 56);
+  }
+  updateOverviewPinSelection();
+}
+
+function createOverviewPin(place) {
+  const maps = overviewMaps;
+  const map = overviewMap;
+  class PlacePinOverlay extends maps.OverlayView {
+    constructor() {
+      super();
+      this.pinElement = null;
+      this.setMap(map);
+    }
+
+    onAdd() {
+      const element = document.createElement("div");
+      element.className = "overview-pin";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "overview-pin-button";
+      button.setAttribute("aria-label", `查看 ${place.location}`);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        selectOverviewPlace(place, { scrollDetail: true });
+      });
+      const photo = document.createElement("span");
+      photo.className = "overview-pin-photo";
+      if (place.cover_thumb_url) {
+        const img = document.createElement("img");
+        img.src = place.cover_thumb_url;
+        img.alt = "";
+        img.loading = "lazy";
+        photo.appendChild(img);
+      } else {
+        photo.classList.add("empty");
+        photo.textContent = "足迹";
+      }
+      const count = document.createElement("span");
+      count.className = "overview-pin-count";
+      count.textContent = String(place.photo_count);
+      const label = document.createElement("span");
+      label.className = "overview-pin-label";
+      label.textContent = place.location || "";
+      const dot = document.createElement("span");
+      dot.className = "overview-pin-dot";
+      button.append(photo, count, label, dot);
+      element.appendChild(button);
+      this.pinElement = element;
+      this.getPanes().overlayMouseTarget.appendChild(element);
+    }
+
+    draw() {
+      if (!this.pinElement) return;
+      const projection = this.getProjection();
+      if (!projection) return;
+      const point = projection.fromLatLngToDivPixel(
+        new maps.LatLng(place.geo.latitude, place.geo.longitude),
+      );
+      if (!point) return;
+      this.pinElement.style.left = `${point.x}px`;
+      this.pinElement.style.top = `${point.y}px`;
+    }
+
+    onRemove() {
+      if (this.pinElement) {
+        this.pinElement.remove();
+        this.pinElement = null;
+      }
+    }
+  }
+  return new PlacePinOverlay();
 }
 
 async function loadPhotos(page = 0, preserveSelection = false) {
@@ -1345,6 +1896,28 @@ $("show-all-photos").addEventListener("click", () => {
   $("search-input").value = "";
   renderPlaceSelection();
   loadPhotos(0);
+});
+$("places-view-cards").addEventListener("click", () => setPlacesView("cards"));
+$("places-view-overview").addEventListener("click", () => setPlacesView("overview"));
+$("overview-slide-prev").addEventListener("click", () => stepOverviewSlide(-1));
+$("overview-slide-next").addEventListener("click", () => stepOverviewSlide(1));
+$("overview-view-photos").addEventListener("click", viewOverviewPlacePhotos);
+$("overview-slide-frame").addEventListener("mouseenter", () => {
+  overviewSlideshowHovered = true;
+  stopOverviewSlideshow();
+});
+$("overview-slide-frame").addEventListener("mouseleave", () => {
+  overviewSlideshowHovered = false;
+  startOverviewSlideshow();
+});
+$("overview-slide-frame").addEventListener("focusin", () => {
+  overviewSlideshowFocused = true;
+  stopOverviewSlideshow();
+});
+$("overview-slide-frame").addEventListener("focusout", (event) => {
+  if (event.relatedTarget && $("overview-slide-frame").contains(event.relatedTarget)) return;
+  overviewSlideshowFocused = false;
+  startOverviewSlideshow();
 });
 $("upload-btn").addEventListener("click", openUploadPanel);
 $("file").addEventListener("change", updateUploadSelection);

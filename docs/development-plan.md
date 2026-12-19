@@ -12,12 +12,13 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/m14-frontend`（M14.1–14.6 代码与文档已完成，待合并 `develop` 部署测试环境验证）
-- 最近发布：M8/M9/M10/M12/M13 已合并 `develop` 并部署测试环境；`main` 仍为 `18c5b89`（M7），后续择机发布生产
+- 当前开发分支：`feat/footprint-overview`（M15 足迹总览开发中；M14 已合并 `develop` 并在测试环境上线）
+- 最近发布：M8/M9/M10/M12/M13/M14 已合并 `develop` 并部署测试环境；`main` 仍为 `18c5b89`（M7），后续择机发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
-- 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）
+- 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
 - M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
-- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 待部署测试环境后由 iPhone Safari 真机完成「添加到主屏幕」、standalone 与安全区确认（清单见 `docs/deploy.md` 5.5）
+- M15 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——统计（地点/照片/时间跨度/未标记）、地图照片图钉、全部足迹列表、选中足迹明信片慢速回放（自动切换/圆点）、「查看这组照片」筛选、地图不可用列表兜底、卡片/总览来回切换，无横向溢出与控制台异常
+- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 的 iPhone Safari 真机「添加到主屏幕」/standalone/安全区仍待人工确认（清单见 `docs/deploy.md` 5.5）
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 177 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）、`pyotp==2.12.5`（TOTP）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
@@ -41,7 +42,8 @@
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
 | M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，待合并 `develop` 部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | ✅ 已完成 | 13.1–13.3 已完成，已合并 `develop` 并部署测试环境验证；见「M13」章节 |
-| M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | 🔄 待部署验证 | 14.1–14.6 代码与文档已完成（`feat/m14-frontend`）；待合并 `develop` 部署测试环境并完成 iPhone 真机 PWA 确认；见「M14」章节 |
+| M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | ✅ 已完成 | PR #15 合并 `develop`（`ca21310`）并部署测试环境验证；iPhone 真机 PWA 确认清单见 `docs/deploy.md` 5.5 |
+| M15 | 足迹总览：地图照片图钉、统计与选中足迹明信片回放 | 🔄 开发中 | 分支 `feat/footprint-overview`，本地浏览器验证通过；见「M15」章节 |
 
 ---
 
@@ -242,6 +244,20 @@
 - PWA/静态校验：manifest 为 standalone、`start_url`/`scope` 为 `/`、主题色 `#A83257`；icons 尺寸 192/512/180/32 校验通过；HTML 包含 `viewport-fit=cover`、`theme-color`、apple meta、manifest/apple-touch-icon、HEIC MIME accept；静态请求 `/manifest.webmanifest` 返回 `application/manifest+json`，图标与静态资源均返回 200 且带安全头
 - 页面渲染（Headless Chrome，390×844 移动视口与 1440×1000 桌面视口）：无横向溢出与控制台异常；旅行足迹首页、两列照片网格、整理模式与吸底选择栏、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏均通过布局/可见性检查
 - 待人工确认：部署测试环境后，用 iPhone Safari 打开 `https://test.piggyvoyager.app`，「分享 → 添加到主屏幕」确认主屏幕图标、standalone 窗口与安全区展示
+
+## M15 足迹总览（开发中，分支 `feat/footprint-overview`）
+
+目标：参考「去过的地方」统计 + 地图照片图钉 / 选中足迹明信片回放的体验，把现有旅行足迹从卡片升级为可浏览、可互动的总览。
+
+已确认决策与实现：
+
+- **聚合口径不变**：沿用现有地点文本精确聚合（`_normalized_location` 仅做 `strip` 与空串归一），不做文本相似度或坐标聚类；坐标仅用于组内平均定位与地图图钉。
+- **入口**：「我们的旅行足迹」标题区增加 `卡片 / 足迹总览` 切换；默认仍是卡片，不改变现有照片流、搜索和整理逻辑。
+- **统计区**：复用现有 `/api/places` 计算并展示「地点 / 照片 / 时间跨度 / 未标记照片」，不虚构国家/城市/心情。
+- **地图与图钉**：复用 Google Maps Key，使用浅色暖纸地图样式；每个有坐标的地点显示封面照片图钉 + 照片数量角标；无坐标地点与地图不可用场景统一显示「全部足迹」列表兜底；点击图钉/列表项选中足迹并同步高亮。
+- **明信片详情**：桌面端地图在左、详情在右；手机端详情在地图下方并自动滚动到可见位置。选中足迹后通过 `GET /api/photos?location=...` 拉取该地点照片（客户端按文本精确匹配），每 3 秒淡入回放下一张，支持圆点/前后切换；鼠标悬停、键盘聚焦或 `prefers-reduced-motion` 时暂停自动播放；显示地点、日期范围、照片数量与当前照片备注；「查看这 N 张照片」切回卡片并筛选主照片流。
+- **范围约束**：v1 不引入 Trip/路线数据模型、不做多日行程标题与描述；不新增后端接口或数据库结构。地图不可用时降级为统计 + 全部足迹列表 + 明信片详情。
+- **本地验证**：Headless Chrome 390×844 / 1440×1000 注入模拟地图桩验证图钉、统计、全部足迹列表、自动回放、图钉切换、「查看这组照片」筛选和地图不可用兜底；质量门禁全部通过。
 
 ---
 

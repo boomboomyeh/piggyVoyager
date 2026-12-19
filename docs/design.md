@@ -36,6 +36,12 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 手机端地点弹窗为底部抽屉 + 固定操作栏，适配 iOS Safe Area；全局 toast 反馈上传/删除/下载/地点保存结果
 - 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest` 与 `/icons/`
 
+**M15 足迹总览**：
+- 地点仍按规范化后的地点文本精确聚合（非文本相似度、非坐标聚类）；坐标用于组内平均定位
+- 「我们的旅行足迹」支持 `卡片 / 足迹总览` 切换：统计（地点 / 照片 / 时间跨度 / 未标记照片）+ 浅色 Google Maps 照片图钉 + 全部足迹列表兜底
+- 选中足迹展示明信片式详情：该地点照片约每 3 秒缓慢回放（hover/focus/减少动态效果时暂停），显示地点、日期、数量与照片备注；「查看这 N 张照片」切回卡片视图并筛选照片流
+- 无新增后端接口：复用 `GET /api/places` 与 `GET /api/photos?location=...`；地图 Key 未配置或加载失败时降级为统计 + 足迹列表 + 详情
+
 **暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
 
 ---
