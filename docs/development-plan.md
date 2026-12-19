@@ -12,11 +12,12 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`develop`（M12 与 M13 已合并并部署测试环境验证）
-- 最近发布：M8/M9/M10/M12 已合并 `develop` 并部署测试环境；`main` 仍为 `18c5b89`（M7），后续择机发布生产
-- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）、M14 前端 UI/UX 与 iOS 适配
+- 当前开发分支：`feat/m14-frontend`（M14.1–14.6 代码与文档已完成，待合并 `develop` 部署测试环境验证）
+- 最近发布：M8/M9/M10/M12/M13 已合并 `develop` 并部署测试环境；`main` 仍为 `18c5b89`（M7），后续择机发布生产
+- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）
-- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M12/M13 待用户浏览器端操作体验确认
+- M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
+- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 待部署测试环境后由 iPhone Safari 真机完成「添加到主屏幕」、standalone 与安全区确认（清单见 `docs/deploy.md` 5.5）
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 177 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）、`pyotp==2.12.5`（TOTP）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
@@ -40,7 +41,7 @@
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
 | M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，待合并 `develop` 部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | ✅ 已完成 | 13.1–13.3 已完成，已合并 `develop` 并部署测试环境验证；见「M13」章节 |
-| M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | 🔄 开发中 | 方案已按产品叙事与 frontend-design review 更新，14.1–14.5 已完成；见「M14」章节 |
+| M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | 🔄 待部署验证 | 14.1–14.6 代码与文档已完成（`feat/m14-frontend`）；待合并 `develop` 部署测试环境并完成 iPhone 真机 PWA 确认；见「M14」章节 |
 
 ---
 
@@ -233,7 +234,14 @@
 | 14.3 | 照片浏览与灯箱：响应式网格、缩略/详情层级、卡片触控、选择栏吸底、灯箱上一张/下一张与滑动/键盘、焦点管理 | ✅ 已完成 |
 | 14.4 | 下载弹窗与整理模式：移除主页面常驻格式选择，下载弹窗承载原图/WebP/标准 JPEG 选项与说明 | ✅ 已完成 |
 | 14.5 | 上传、地点弹窗移动端与反馈：HEIC MIME、上传选项与状态、toast、地点弹窗全屏/底部抽屉与固定操作栏 | ✅ 已完成 |
-| 14.6 | 验证与文档：桌面/手机/iOS Safari、PWA 添加到主屏幕、质量门禁与文档同步 | ⏳ 待办 |
+| 14.6 | 验证与文档：桌面/手机/iOS Safari、PWA 添加到主屏幕、质量门禁与文档同步 | ✅ 自动化校验与文档同步完成；iPhone 真机/PWA 待测试环境部署后确认 |
+
+验证记录（2026-12-19）：
+
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（177 passed）、`npx tsc --noEmit`、`node --check static/app.js`、`node --check static/zip.js` 全部通过
+- PWA/静态校验：manifest 为 standalone、`start_url`/`scope` 为 `/`、主题色 `#A83257`；icons 尺寸 192/512/180/32 校验通过；HTML 包含 `viewport-fit=cover`、`theme-color`、apple meta、manifest/apple-touch-icon、HEIC MIME accept；静态请求 `/manifest.webmanifest` 返回 `application/manifest+json`，图标与静态资源均返回 200 且带安全头
+- 页面渲染（Headless Chrome，390×844 移动视口与 1440×1000 桌面视口）：无横向溢出与控制台异常；旅行足迹首页、两列照片网格、整理模式与吸底选择栏、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏均通过布局/可见性检查
+- 待人工确认：部署测试环境后，用 iPhone Safari 打开 `https://test.piggyvoyager.app`，「分享 → 添加到主屏幕」确认主屏幕图标、standalone 窗口与安全区展示
 
 ---
 

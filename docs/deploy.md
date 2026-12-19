@@ -289,19 +289,20 @@ npx wrangler deploy --env test --dry-run
 ### 5.5 验证清单
 
 1. 访问 https://piggyvoyager.app 与 https://test.piggyvoyager.app，返回 200
-2. 用对应环境 `AUTH_PASSWORD` 登录
-3. 上传照片（多选/拖入）：浏览器直连 R2 PUT 原图 → confirm 成功 → 列表出现「转换中」→ 完成后显示缩略图 WebP
-4. 点击缩略图打开灯箱，确认加载浏览图 WebP；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
-5. 勾选照片，测试多格式下载（原图/WebP/标准 JPEG）生成的 ZIP 内容与回退规则；测试单个/批量删除
-6. 用关键词搜索地点/备注/标签确认命中，并确认首页「我们的旅行足迹」地点卡片可筛选照片流
+2. 用对应环境 `AUTH_PASSWORD` 登录；配置了 TOTP 时输入验证器当前 6 位验证码
+3. 上传：点击「上传照片」打开上传面板，确认格式说明、已选照片摘要、标签/备注与 GPS 提示正常；上传中按钮禁用并显示批次进度，完成后 toast 提示且列表/足迹刷新；iPhone 上确认可从相册选择 HEIC/HEIF 照片（`accept` 包含 `image/heic`、`image/heif`）
+4. 浏览：首页「我们的旅行足迹」地点卡片可筛选该地照片流；照片卡片默认只显示缩略图、地点、日期与备注，不显示勾选框或下载格式；点击缩略图打开灯箱加载浏览图 WebP，桌面方向键/手机左右滑动可切换照片，关闭后焦点回到原缩略图
+5. 整理模式：点击「整理照片」后才显示勾选框、卡片「改地点/删除」与选择栏（手机端固定底部并避开安全区）；退出整理模式后清空选择并恢复干净照片流
+6. 下载：在整理模式勾选照片 →「下载所选」打开下载弹窗，确认主页面没有常驻格式选择；弹窗内可多选原图 / WebP 浏览图 / 标准 JPEG 并显示用途与回退说明，下载时显示进度且禁止关闭，完成后 toast 提示并生成 ZIP；检查 ZIP 内容、文件名去重与缺失版本回退原图；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
 7. 登录测试环境：输入口令后应出现 6 位验证码输入框；输入验证器当前验证码后进入相册；错误验证码提示失败，重复使用同一时间片应被拒绝
 8. 访问 `/docs`、`/redoc`、`/openapi.json`、`/key.json`、`/.git/config`，确认均返回 404（扫描路径由 Worker 直接拦截）
-9. 打开照片「编辑地点」，确认地图可加载、点击/拖拽选点可回填地址，或地图不可用时自动降级为手动文本/经纬度输入；保存后刷新页面地点仍保留
-10. 用 iPhone Safari 打开测试环境并「分享 → 添加到主屏幕」，确认主屏幕图标、standalone 窗口与安全区显示正常；检查 `/manifest.webmanifest`、`/icons/icon-192.png` 等静态资源可访问
-11. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点；多选照片测试批量「编辑地点」与清除地点
+9. 编辑地点（桌面与手机）：桌面端弹窗内容区独立滚动、底部操作栏固定；手机端为底部抽屉，操作栏固定在底部且不被 Home Indicator 遮挡；地图可加载、点击/拖拽选点可回填地址，地图不可用时降级为手动文本/经纬度输入；保存后 toast 提示且刷新页面地点仍保留
+10. 用关键词搜索地点/备注/标签确认命中；测试单个/批量删除与「清除地点」
+11. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点
 12. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
 13. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
 14. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
+15. PWA（iPhone Safari）：访问 `/manifest.webmanifest`（应返回 `application/manifest+json`）与 `/icons/icon-192.png`、`/icons/icon-512.png`、`/icons/apple-touch-icon.png`；在 Safari「分享 → 添加到主屏幕」，确认主屏幕图标与名称正确、从主屏幕启动后为 standalone 窗口（无 Safari 地址栏）、顶部/底部安全区无遮挡、主题色正常；若图标未更新，删除旧桌面图标后重新添加
 
 > Windows 本机 curl 若出现 `CRYPT_E_REVOCATION_OFFLINE`，可加 `--ssl-no-revoke` 跳过本机 CRL 检查；浏览器不受影响。
 
