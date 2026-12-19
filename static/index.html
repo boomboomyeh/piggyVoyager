@@ -61,15 +61,21 @@
         <h2 id="photos-title">全部照片</h2>
       </div>
 
-    <div id="selection-bar" class="toolbar hidden">
-      <label><input id="select-all" type="checkbox"> 全选本页</label>
-      <span id="selected-count">已选 0 张</span>
-      <button id="edit-location-selected" disabled>编辑地点</button>
-      <button id="delete-selected" disabled>删除所选</button>
-      <label><input type="checkbox" id="format-original" checked> 原图</label>
-      <label><input type="checkbox" id="format-webp"> WebP 预览</label>
-      <label><input type="checkbox" id="format-jpeg"> 标准 JPEG</label>
-      <button id="download-selected" disabled>下载所选</button>
+    <div id="selection-bar" class="toolbar hidden" role="region" aria-label="照片选择与下载">
+      <div class="toolbar-summary">
+        <label><input id="select-all" type="checkbox"> 全选本页</label>
+        <span id="selected-count">已选 0 张</span>
+      </div>
+      <div class="toolbar-actions">
+        <button id="edit-location-selected" disabled>编辑地点</button>
+        <button id="delete-selected" disabled>删除所选</button>
+      </div>
+      <div class="toolbar-download">
+        <label><input type="checkbox" id="format-original" checked> 原图</label>
+        <label><input type="checkbox" id="format-webp"> WebP 预览</label>
+        <label><input type="checkbox" id="format-jpeg"> 标准 JPEG</label>
+        <button id="download-selected" disabled>下载所选</button>
+      </div>
     </div>
 
     <div id="upload-form" class="hidden">
@@ -93,11 +99,17 @@
     </section>
   </div>
 
-  <div id="lightbox" class="lightbox hidden">
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="照片浏览">
     <button id="lightbox-close" class="lightbox-close" aria-label="关闭">×</button>
     <button id="lightbox-edit-location" class="lightbox-edit">编辑地点</button>
+    <button id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="上一张">‹</button>
     <img id="lightbox-image" alt="">
-    <p id="lightbox-caption"></p>
+    <button id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="下一张">›</button>
+    <div class="lightbox-meta">
+      <p id="lightbox-title"></p>
+      <p id="lightbox-caption"></p>
+      <span id="lightbox-counter" class="lightbox-counter"></span>
+    </div>
   </div>
 
   <div id="location-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
