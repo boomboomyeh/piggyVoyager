@@ -22,6 +22,8 @@ let lightboxReturnFocus = null;
 let lightboxTouchStart = null;
 let downloadBusy = false;
 let downloadModalReturnFocus = null;
+let uploadBusy = false;
+let toastTimer = null;
 let mapsConfigPromise = null;
 let mapsLoadPromise = null;
 const selectedIds = new Set();
@@ -55,7 +57,32 @@ function setAppError(message) {
 }
 
 function setUploadStatus(message) {
-  $("upload-status").textContent = message;
+  const status = $("upload-status");
+  status.textContent = message;
+  status.classList.toggle("hidden", !message);
+}
+
+function setUploadError(message) {
+  const error = $("upload-error");
+  error.textContent = message;
+  error.classList.toggle("hidden", !message);
+}
+
+function showToast(message, kind = "success") {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.className = kind === "error" ? "toast toast-error" : "toast";
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.add("hidden");
+    toastTimer = null;
+  }, 3200);
+}
+
+function formatFileSize(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
 }
 
 function ensureRuntimeConfig() {
@@ -79,6 +106,12 @@ function showLogin() {
   closeLightbox();
   closeLocationModal();
   closeDownloadModal(true);
+  hideUploadForm();
+  $("toast").classList.add("hidden");
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
   document.body.classList.remove("has-selection-bar");
   organizeMode = false;
   $("app-view").classList.remove("organize-mode");
@@ -551,6 +584,7 @@ async function deletePhoto(photo) {
   try {
     await api(`/api/photos/${photo.id}`, { method: "DELETE" });
     selectedIds.delete(photo.id);
+    showToast("照片已删除");
     await reloadAfterDelete();
   } catch (err) {
     setAppError(err.message);
@@ -569,6 +603,7 @@ async function deleteSelected() {
       body: JSON.stringify({ ids }),
     });
     selectedIds.clear();
+    showToast(`已删除 ${ids.length} 张照片`);
     await reloadAfterDelete();
   } catch (err) {
     setAppError(err.message);
@@ -667,6 +702,7 @@ async function downloadSelected() {
       zipEntries.push({ name: file.filename, data: new Uint8Array(buffer) });
     }
     triggerBlobDownload(createZipBlob(zipEntries), "piggyvoyager-photos.zip");
+    showToast("ZIP 已开始下载");
     completed = true;
   } catch (err) {
     $("download-error").textContent = err.message;
@@ -1074,6 +1110,7 @@ async function saveLocationEditor() {
         body: JSON.stringify({ ids: locationEditor.ids, ...payload }),
       });
     }
+    showToast("地点已更新");
     closeLightbox();
     closeLocationModal();
     await Promise.all([loadPhotos(currentPage, true), loadPlaces()]);
@@ -1138,7 +1175,7 @@ async function uploadBatch(files, batchIndex, batchCount, tags, caption) {
     errors.push(`${item.filename}: ${item.message}`);
   }
 
-  setUploadStatus(`上传中（${batchIndex}/${batchCount} 批）...`);
+  setUploadStatus(`正在上传第 ${batchIndex} / ${batchCount} 批…`);
   const uploadResults = await Promise.all(
     presign.items.map(async (item) => {
       const file = files[item.index];
@@ -1163,6 +1200,7 @@ async function uploadBatch(files, batchIndex, batchCount, tags, caption) {
   }
   if (!uploadedItems.length) return { uploadedCount: 0, errors };
 
+  setUploadStatus(`正在保存第 ${batchIndex} / ${batchCount} 批…`);
   const confirmed = await api("/api/photos/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1182,38 +1220,46 @@ async function uploadBatch(files, batchIndex, batchCount, tags, caption) {
   return { uploadedCount: confirmed.photos.length, errors };
 }
 
-async function upload() {
-  const fileInput = $("file");
-  const files = Array.from(fileInput.files);
-  if (!files.length) return;
-
-  setAppError("");
-  const { valid, errors } = validateSelectedFiles(files);
-  if (!valid.length) {
-    setAppError(errors.join("；"));
+function updateUploadSelection() {
+  const files = Array.from($("file").files);
+  const selection = $("file-selection");
+  if (!files.length) {
+    selection.textContent = "可一次选择多张照片，自动分批上传。";
+    setUploadError("");
     return;
   }
+  const { valid, errors } = validateSelectedFiles(files);
+  const totalBytes = valid.reduce((sum, file) => sum + file.size, 0);
+  const parts = [];
+  if (valid.length) parts.push(`已选择 ${valid.length} 张照片（${formatFileSize(totalBytes)}）`);
+  if (errors.length) parts.push(`${errors.length} 个文件不符合要求`);
+  selection.textContent = parts.join("，");
+  setUploadError(errors.join("；"));
+}
 
-  const batches = splitUploadBatches(valid);
-  const tags = $("tags").value;
-  const caption = $("caption").value;
-  let uploadedCount = 0;
-  try {
-    for (let i = 0; i < batches.length; i += 1) {
-      const result = await uploadBatch(batches[i], i + 1, batches.length, tags, caption);
-      uploadedCount += result.uploadedCount;
-      errors.push(...result.errors);
-    }
-    setUploadStatus("");
-    if (errors.length) setAppError(errors.join("；"));
-    if (uploadedCount > 0) {
-      hideUploadForm();
-      await Promise.all([loadPhotos(0), loadPlaces()]);
-    }
-  } catch (err) {
-    setUploadStatus("");
-    setAppError(err.message);
-  }
+function setUploadBusy(busy) {
+  uploadBusy = busy;
+  $("file").disabled = busy;
+  $("tags").disabled = busy;
+  $("caption").disabled = busy;
+  $("submit-upload").disabled = busy;
+  $("submit-upload").textContent = busy ? "上传中…" : "开始上传";
+  $("cancel-upload").disabled = busy;
+}
+
+function openUploadPanel() {
+  const panel = $("upload-form");
+  panel.classList.remove("hidden");
+  setUploadError("");
+  updateUploadSelection();
+  panel.scrollIntoView({ block: "nearest" });
+  $("file").focus();
+}
+
+function closeUploadPanel() {
+  if (uploadBusy) return;
+  hideUploadForm();
+  $("upload-btn").focus();
 }
 
 function hideUploadForm() {
@@ -1221,7 +1267,63 @@ function hideUploadForm() {
   $("file").value = "";
   $("tags").value = "";
   $("caption").value = "";
+  setUploadBusy(false);
+  setUploadError("");
   setUploadStatus("");
+  $("file-selection").textContent = "可一次选择多张照片，自动分批上传。";
+}
+
+async function upload() {
+  if (uploadBusy) return;
+  setAppError("");
+  setUploadError("");
+  const fileInput = $("file");
+  const files = Array.from(fileInput.files);
+  if (!files.length) {
+    setUploadError("请先选择要上传的照片");
+    return;
+  }
+  const { valid, errors } = validateSelectedFiles(files);
+  if (!valid.length) {
+    setUploadError(errors.join("；"));
+    return;
+  }
+  const batches = splitUploadBatches(valid);
+  const tags = $("tags").value;
+  const caption = $("caption").value;
+  let uploadedCount = 0;
+  setUploadBusy(true);
+  setUploadStatus(`准备上传 ${valid.length} 张照片…`);
+  try {
+    for (let i = 0; i < batches.length; i += 1) {
+      const result = await uploadBatch(batches[i], i + 1, batches.length, tags, caption);
+      uploadedCount += result.uploadedCount;
+      errors.push(...result.errors);
+    }
+    if (uploadedCount > 0) {
+      hideUploadForm();
+      if (errors.length) setAppError(errors.join("；"));
+      const message = errors.length
+        ? `已上传 ${uploadedCount} 张，${errors.length} 个文件未成功`
+        : `已上传 ${uploadedCount} 张照片`;
+      showToast(message, errors.length ? "error" : "success");
+      await Promise.all([loadPhotos(0), loadPlaces()]);
+    } else {
+      setUploadError(errors.join("；") || "上传失败");
+    }
+  } catch (err) {
+    if (uploadedCount > 0) {
+      hideUploadForm();
+      setAppError(err.message);
+      showToast(`已上传 ${uploadedCount} 张，其余上传中断`, "error");
+      await Promise.all([loadPhotos(0), loadPlaces()]);
+    } else {
+      setUploadError(err.message);
+    }
+  } finally {
+    setUploadStatus("");
+    setUploadBusy(false);
+  }
 }
 
 $("login-btn").addEventListener("click", login);
@@ -1244,8 +1346,9 @@ $("show-all-photos").addEventListener("click", () => {
   renderPlaceSelection();
   loadPhotos(0);
 });
-$("upload-btn").addEventListener("click", () => $("upload-form").classList.remove("hidden"));
-$("cancel-upload").addEventListener("click", hideUploadForm);
+$("upload-btn").addEventListener("click", openUploadPanel);
+$("file").addEventListener("change", updateUploadSelection);
+$("cancel-upload").addEventListener("click", closeUploadPanel);
 $("submit-upload").addEventListener("click", upload);
 $("prev-page").addEventListener("click", () => loadPhotos(currentPage - 1));
 $("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));

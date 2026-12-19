@@ -126,4 +126,4 @@ pytest
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10/M12/M13 已在测试环境部署验证；M14 前端叙事、iOS 适配与 PWA 开发中，14.1–14.4 已完成）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10/M12/M13 已在测试环境部署验证；M14 前端叙事、iOS 适配与 PWA 开发中，14.1–14.5 已完成）

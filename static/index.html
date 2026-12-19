@@ -74,14 +74,33 @@
       </div>
     </div>
 
-    <div id="upload-form" class="hidden">
-      <input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.cr2,.heic,.heif,image/jpeg,image/png,image/webp" multiple>
-      <input id="tags" type="text" placeholder="标签（逗号分隔）">
-      <input id="caption" type="text" placeholder="想说的话">
-      <button id="submit-upload">上传</button>
-      <button id="cancel-upload">取消</button>
-      <p id="upload-status" class="hint"></p>
-    </div>
+    <section id="upload-form" class="upload-panel hidden" aria-labelledby="upload-panel-title">
+      <div class="upload-panel-header">
+        <div>
+          <h3 id="upload-panel-title">上传照片</h3>
+          <p class="hint">支持 JPG、PNG、WebP、HEIC/HEIF 与 CR2，单个文件不超过 50MB。</p>
+        </div>
+        <button id="cancel-upload" class="modal-close" type="button" aria-label="关闭上传面板">×</button>
+      </div>
+      <div class="upload-picker">
+        <input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.cr2,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif,image/x-canon-cr2" multiple aria-label="选择要上传的照片">
+        <p id="file-selection" class="hint">可一次选择多张照片，自动分批上传。</p>
+      </div>
+      <div class="upload-fields">
+        <label>标签
+          <input id="tags" type="text" placeholder="如：东京, 樱花, 2026">
+        </label>
+        <label>想说的话
+          <input id="caption" type="text" placeholder="给这组照片写一句备注">
+        </label>
+      </div>
+      <p class="hint upload-gps-hint">带 GPS 的照片会自动记录地点，上传后也可以修改。</p>
+      <p id="upload-error" class="error hidden"></p>
+      <p id="upload-status" class="hint hidden" role="status" aria-live="polite"></p>
+      <div class="upload-actions">
+        <button id="submit-upload" type="button">开始上传</button>
+      </div>
+    </section>
 
     <p id="app-error" class="error"></p>
 
@@ -150,42 +169,46 @@
   </div>
 
   <div id="location-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
-    <div class="modal-card">
-      <div class="modal-header">
+    <div class="modal-card location-modal-card">
+      <div class="modal-header location-modal-header">
         <h2 id="location-modal-title">编辑地点</h2>
         <button id="location-modal-close" class="modal-close" aria-label="关闭">×</button>
       </div>
-      <p id="location-modal-hint" class="hint"></p>
-      <div class="location-search-row">
-        <input id="location-search-input" type="text" placeholder="搜索地址，例如：东京塔">
-        <button id="location-search-btn">搜索</button>
-      </div>
-      <div id="location-search-results" class="search-results hidden"></div>
-      <div id="location-map-wrap" class="map-wrap">
-        <div id="location-map"></div>
-        <p id="location-map-status" class="map-status">地图加载中...</p>
-      </div>
-      <div class="location-fields">
-        <label>地点文本
-          <input id="location-edit-text" type="text" maxlength="200" placeholder="如：东京·浅草寺">
-        </label>
-        <div class="coord-row">
-          <label>纬度
-            <input id="location-edit-lat" type="number" step="any" min="-90" max="90" placeholder="35.6762">
-          </label>
-          <label>经度
-            <input id="location-edit-lng" type="number" step="any" min="-180" max="180" placeholder="139.6503">
-          </label>
+      <div class="modal-body">
+        <p id="location-modal-hint" class="hint"></p>
+        <div class="location-search-row">
+          <input id="location-search-input" type="text" placeholder="搜索地址，例如：东京塔">
+          <button id="location-search-btn">搜索</button>
         </div>
+        <div id="location-search-results" class="search-results hidden"></div>
+        <div id="location-map-wrap" class="map-wrap">
+          <div id="location-map"></div>
+          <p id="location-map-status" class="map-status">地图加载中...</p>
+        </div>
+        <div class="location-fields">
+          <label>地点文本
+            <input id="location-edit-text" type="text" maxlength="200" placeholder="如：东京·浅草寺">
+          </label>
+          <div class="coord-row">
+            <label>纬度
+              <input id="location-edit-lat" type="number" step="any" min="-90" max="90" placeholder="35.6762">
+            </label>
+            <label>经度
+              <input id="location-edit-lng" type="number" step="any" min="-180" max="180" placeholder="139.6503">
+            </label>
+          </div>
+        </div>
+        <p id="location-modal-error" class="error"></p>
       </div>
-      <p id="location-modal-error" class="error"></p>
-      <div class="modal-actions">
-        <button id="location-clear-btn" class="secondary-btn">清除地点</button>
-        <button id="location-cancel-btn" class="secondary-btn">取消</button>
-        <button id="location-save-btn">保存</button>
+      <div class="modal-actions location-modal-actions">
+        <button id="location-clear-btn" class="secondary-btn" type="button">清除地点</button>
+        <button id="location-cancel-btn" class="secondary-btn" type="button">取消</button>
+        <button id="location-save-btn" type="button">保存</button>
       </div>
     </div>
   </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/zip.js"></script>
   <script src="/app.js"></script>
