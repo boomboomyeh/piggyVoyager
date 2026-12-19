@@ -294,7 +294,9 @@ piggyVoyager/
 3. 会话校验：`app/api/deps.py::get_current_session` 解析 Cookie，验证签名与有效期（`max_age=session_max_age_seconds`，默认 7 天）
 4. Cookie 属性：`HttpOnly` + `SameSite=Lax` + `Secure`（由 `COOKIE_SECURE` 控制，线上双环境为 `true`）+ `Max-Age=session_max_age_seconds`
 5. 登出：`POST /api/logout` 清除 Cookie，不要求已登录（幂等）
-6. 需要认证的接口：`/api/session` 与 `/api/photos/*`（全部由路由依赖校验）；`/api/login`、`/api/logout` 不需要认证
+6. 需要认证的接口：`/api/session`、`/api/config`、`/api/geo/*` 与 `/api/photos/*`（全部由路由依赖校验）；`/api/login`、`/api/logout` 不需要认证
+7. 登录限流：按 `CF-Connecting-IP`（缺失时回退客户端地址）做内存滑动窗口限流，默认 5 次失败 / 300 秒，超限返回 429 并带 `Retry-After`
+8. 安全加固：关闭 FastAPI `/docs`、`/redoc`、`/openapi.json`；Worker 仅放行静态文件白名单与 `/api/*`，其余路径在边缘直接返回 404；响应附加 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、HSTS，`/api/*` 附加 `Cache-Control: no-store`
 
 ---
 
@@ -330,7 +332,7 @@ piggyVoyager/
 
 - 成功响应：`{"data": ...}`
 - 业务/校验错误：`{"error": {"code": "...", "message": "..."}}`
-  - 状态码映射：401 → `unauthorized`，404 → `not_found`，405 → `method_not_allowed`，413 → `payload_too_large`，422 → `validation_error`，其他 HTTPException → `error`
+  - 状态码映射：401 → `unauthorized`，404 → `not_found`，405 → `method_not_allowed`，413 → `payload_too_large`，422 → `validation_error`，429 → `too_many_requests`，其他 HTTPException → `error`
   - 未捕获异常统一返回 500：`{"error": {"code": "internal_error", "message": "服务器内部错误"}}`（堆栈只记录在服务端日志）
 - 统一错误处理器覆盖 FastAPI/Starlette `HTTPException`（含未知路由 404、方法不允许 405）、请求校验错误与兜底 500
 
@@ -370,6 +372,8 @@ piggyVoyager/
 | `google_maps_api_key` | `GOOGLE_MAPS_API_KEY` | `None` | 浏览器 Google Maps Key，经 `GET /api/config` 下发；未配置时前端仅手动输入 |
 | `google_geocoding_api_key` | `GOOGLE_GEOCODING_API_KEY` | `None` | 服务端 Google Geocoding API Key；未配置时搜索/逆地理编码返回空结果 |
 | `google_geocoding_timeout_seconds` | `GOOGLE_GEOCODING_TIMEOUT_SECONDS` | `5.0` | Geocoding 请求超时（0–30 秒） |
+| `login_max_failed_attempts` | `LOGIN_MAX_FAILED_ATTEMPTS` | `5` | 登录限流窗口内最大失败次数（≥ 1） |
+| `login_failure_window_seconds` | `LOGIN_FAILURE_WINDOW_SECONDS` | `300` | 登录失败限流滑动窗口（秒） |
 
 > 线上 Worker 当前通过 `src/index.ts` 转发 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`；
 > `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS` 在线上使用默认值，如需自定义需同时在 `src/index.ts` 的 `Env` 与 `envVars` 中转发。

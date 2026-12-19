@@ -1,5 +1,7 @@
 import { Container, getContainer } from "@cloudflare/containers";
 
+const ALLOWED_STATIC_PATHS = new Set(["/", "/index.html", "/app.js", "/zip.js", "/style.css"]);
+
 declare global {
   namespace Cloudflare {
     interface Env {
@@ -41,8 +43,32 @@ export class PiggyVoyagerContainer extends Container {
   }
 }
 
+function isAllowedPath(pathname: string): boolean {
+  return ALLOWED_STATIC_PATHS.has(pathname) || pathname.startsWith("/api/");
+}
+
+function notFoundResponse(): Response {
+  return new Response(
+    JSON.stringify({ error: { code: "not_found", message: "资源不存在" } }),
+    {
+      status: 404,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+      },
+    },
+  );
+}
+
 export default {
   async fetch(request: Request, env: Cloudflare.Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (!isAllowedPath(url.pathname)) {
+      return notFoundResponse();
+    }
     const container = getContainer(env.PIGGYVOYAGER, "main");
     return container.fetch(request);
   },

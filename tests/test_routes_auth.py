@@ -20,6 +20,15 @@ def test_login_wrong_password_returns_401(client: TestClient) -> None:
     assert resp.json()["error"]["code"] == "unauthorized"
 
 
+def test_login_rate_limit_blocks_after_repeated_failures(client: TestClient) -> None:
+    for _ in range(5):
+        assert client.post("/api/login", json={"password": "wrong"}).status_code == 401
+    blocked = client.post("/api/login", json={"password": "pw"})
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "too_many_requests"
+    assert int(blocked.headers["retry-after"]) > 0
+
+
 def test_session_requires_auth(client: TestClient) -> None:
     assert client.get("/api/session").status_code == 401
 

@@ -28,6 +28,8 @@ def test_settings_loads_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.google_maps_api_key is None
     assert settings.google_geocoding_api_key is None
     assert settings.google_geocoding_timeout_seconds == 5.0
+    assert settings.login_max_failed_attempts == 5
+    assert settings.login_failure_window_seconds == 300
     assert settings.r2_endpoint == "https://acct.r2.cloudflarestorage.com"
 
 

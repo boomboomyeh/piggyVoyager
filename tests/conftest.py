@@ -9,6 +9,7 @@ from app.api.routes_auth import router as auth_router
 from app.api.routes_config import router as config_router
 from app.api.routes_geo import router as geo_router
 from app.api.routes_photo import router as photo_router
+from app.api.security import SecurityHeadersMiddleware
 from app.config import Settings
 from app.domain.album import Album
 from app.infrastructure.cookie_auth import CookieAuth
@@ -17,6 +18,7 @@ from app.infrastructure.r2_photo_storage import R2PhotoStorage
 from app.service.album_service import AlbumService
 from app.service.auth_service import AuthService
 from app.service.geo_service import GeoService
+from app.service.login_rate_limiter import LoginRateLimiter
 from app.service.photo_service import PhotoService
 from tests.helpers import FakeGeocoder, FakeR2Client, make_settings
 
@@ -31,6 +33,7 @@ def app_settings() -> Settings:
 @pytest.fixture
 def client(app_settings: Settings) -> TestClient:
     app = FastAPI()
+    app.add_middleware(SecurityHeadersMiddleware)
     register_error_handlers(app)
     app.include_router(auth_router)
     app.include_router(config_router)
@@ -52,4 +55,8 @@ def client(app_settings: Settings) -> TestClient:
     app.state.album_service = AlbumService(album)
     app.state.auth_service = AuthService(CookieAuth(AUTH_PASSWORD, "session-secret", 3600))
     app.state.geo_service = GeoService(FakeGeocoder())
+    app.state.login_rate_limiter = LoginRateLimiter(
+        settings.login_max_failed_attempts,
+        settings.login_failure_window_seconds,
+    )
     return TestClient(app, raise_server_exceptions=False)
