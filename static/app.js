@@ -9,20 +9,20 @@ const DEFAULT_MAP_CENTER = { lat: 20, lng: 0 };
 const DEFAULT_MAP_ZOOM = 2;
 const OVERVIEW_SLIDE_INTERVAL_MS = 3000;
 const OVERVIEW_MAP_STYLES = [
-  { elementType: "geometry", stylers: [{ color: "#f4ede3" }] },
-  { elementType: "labels.text.fill", stylers: [{ color: "#6f5e62" }] },
-  { elementType: "labels.text.stroke", stylers: [{ color: "#fffdf9" }] },
+  { elementType: "geometry", stylers: [{ color: "#f5fbfd" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#5a6e70" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#ffffff" }] },
   {
     featureType: "administrative.country",
     elementType: "geometry.stroke",
-    stylers: [{ color: "#d7c6bb" }],
+    stylers: [{ color: "#cfe3df" }],
   },
-  { featureType: "landscape.natural", elementType: "geometry", stylers: [{ color: "#eee3d3" }] },
+  { featureType: "landscape.natural", elementType: "geometry", stylers: [{ color: "#e9f5df" }] },
   { featureType: "poi", stylers: [{ visibility: "off" }] },
-  { featureType: "road", elementType: "geometry", stylers: [{ color: "#fffdf9" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
   { featureType: "road", elementType: "labels", stylers: [{ visibility: "off" }] },
   { featureType: "transit", stylers: [{ visibility: "off" }] },
-  { featureType: "water", elementType: "geometry", stylers: [{ color: "#d9e7e4" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#cfeffa" }] },
 ];
 
 let currentPage = 0;
@@ -31,12 +31,13 @@ let pollTimer = null;
 let currentPhotos = [];
 let places = [];
 let activePlace = null;
-let placesView = "cards";
+let placesView = "overview";
 let organizeMode = false;
 let overviewMap = null;
 let overviewMaps = null;
 let overviewMapPromise = null;
 let overviewMapState = "idle";
+let overviewRenderedZoom = null;
 let overviewMarkers = [];
 let overviewSelectedKey = null;
 let overviewLoadedKey = null;
@@ -160,11 +161,11 @@ function showLogin() {
   overviewSelectedKey = null;
   overviewLoadedKey = null;
   overviewLoadedCover = "";
-  placesView = "cards";
+  overviewRenderedZoom = null;
+  placesView = "overview";
   updatePlacesViewButtons();
   $("places-overview").classList.add("hidden");
-  for (const marker of overviewMarkers) marker.overlay.setMap(null);
-  overviewMarkers = [];
+  clearOverviewMarkers();
   mapsConfigPromise = null;
   selectedIds.clear();
   currentPhotos = [];
@@ -696,20 +697,126 @@ function updateOverviewFallbackList() {
   updateOverviewPinSelection();
 }
 
+function clearOverviewMarkers() {
+  for (const marker of overviewMarkers) marker.overlay.setMap(null);
+  overviewMarkers = [];
+}
+
 function updateOverviewPinSelection() {
   for (const marker of overviewMarkers) {
-    if (marker.overlay && marker.overlay.pinElement) {
-      marker.overlay.pinElement.classList.toggle(
-        "selected",
-        marker.place.location === overviewSelectedKey,
-      );
-    }
+    const element = marker.overlay && marker.overlay.pinElement;
+    if (!element) continue;
+    const selected =
+      marker.kind === "cluster"
+        ? marker.places.some((place) => place.location === overviewSelectedKey)
+        : marker.place.location === overviewSelectedKey;
+    element.classList.toggle("selected", selected);
   }
   document.querySelectorAll(".overview-list-item").forEach((button) => {
     const active = button.dataset.placeKey === overviewSelectedKey;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
+}
+
+function overviewPinSize(zoom) {
+  const compact = window.matchMedia("(max-width: 640px)").matches ? 0.78 : 1;
+  let width = 84;
+  let height = 63;
+  if (zoom <= 3) {
+    width = 56;
+    height = 42;
+  } else if (zoom <= 5) {
+    width = 64;
+    height = 48;
+  } else if (zoom <= 8) {
+    width = 74;
+    height = 55;
+  }
+  return { width: Math.round(width * compact), height: Math.round(height * compact) };
+}
+
+function overviewClusterSize(zoom) {
+  const compact = window.matchMedia("(max-width: 640px)").matches ? 0.85 : 1;
+  const base = zoom <= 3 ? 52 : zoom <= 5 ? 58 : 66;
+  return Math.round(base * compact);
+}
+
+function overviewClusterThreshold(zoom) {
+  const compact = window.matchMedia("(max-width: 640px)").matches ? 0.78 : 1;
+  let base = 86;
+  if (zoom <= 3) base = 82;
+  else if (zoom <= 5) base = 86;
+  else if (zoom <= 8) base = 78;
+  else base = 72;
+  return base * compact;
+}
+
+function projectGeoToWorldPixels(geo, zoom) {
+  const scale = 256 * Math.pow(2, zoom);
+  const siny = Math.min(Math.max(Math.sin((geo.latitude * Math.PI) / 180), -0.9999), 0.9999);
+  return {
+    x: ((geo.longitude + 180) / 360) * scale,
+    y: (0.5 - Math.log((1 + siny) / (1 - siny)) / (4 * Math.PI)) * scale,
+  };
+}
+
+function clusterPlacesForZoom(places, zoom) {
+  const threshold = overviewClusterThreshold(zoom);
+  const clusters = [];
+  for (const place of places) {
+    const point = projectGeoToWorldPixels(place.geo, zoom);
+    let nearest = null;
+    let nearestDistance = Infinity;
+    for (const cluster of clusters) {
+      const distance = Math.hypot(point.x - cluster.x, point.y - cluster.y);
+      if (distance <= threshold && distance < nearestDistance) {
+        nearest = cluster;
+        nearestDistance = distance;
+      }
+    }
+    if (!nearest) {
+      clusters.push({ x: point.x, y: point.y, places: [place] });
+      continue;
+    }
+    const count = nearest.places.length + 1;
+    nearest.x = (nearest.x * nearest.places.length + point.x) / count;
+    nearest.y = (nearest.y * nearest.places.length + point.y) / count;
+    nearest.places.push(place);
+  }
+  return clusters.map((cluster) => cluster.places);
+}
+
+function renderOverviewMarkers(pins) {
+  clearOverviewMarkers();
+  if (!overviewMap) return;
+  const zoom =
+    typeof overviewMap.getZoom === "function" ? Number(overviewMap.getZoom()) : DEFAULT_MAP_ZOOM;
+  overviewRenderedZoom = Math.round(zoom * 100) / 100;
+  const clusters = clusterPlacesForZoom(pins, zoom);
+  const pinSize = overviewPinSize(zoom);
+  const clusterSize = overviewClusterSize(zoom);
+  const order = new Map(pins.map((place, index) => [place.location, index]));
+  for (const cluster of clusters) {
+    if (cluster.length === 1) {
+      const place = cluster[0];
+      const overlay = createOverviewPin(place, pinSize, order.get(place.location) || 0);
+      overviewMarkers.push({ kind: "place", place, overlay });
+      continue;
+    }
+    const overlay = createOverviewCluster(cluster, clusterSize);
+    overviewMarkers.push({ kind: "cluster", places: cluster, overlay });
+  }
+  updateOverviewPinSelection();
+}
+
+function handleOverviewMapIdle() {
+  if (!overviewMap || !overviewMaps) return;
+  const pins = namedPlaces().filter((place) => place.geo);
+  if (!pins.length) return;
+  const zoom = Math.round(overviewMap.getZoom() * 100) / 100;
+  if (zoom === overviewRenderedZoom) return;
+  renderOverviewMarkers(pins);
 }
 
 function ensureOverviewMap() {
@@ -742,6 +849,7 @@ function ensureOverviewMap() {
       });
       overviewMaps = maps;
       overviewMap = map;
+      map.addListener("idle", handleOverviewMapIdle);
       syncOverviewPins();
     } catch {
       setOverviewMapState("unavailable");
@@ -754,19 +862,18 @@ function ensureOverviewMap() {
 }
 
 function syncOverviewPins() {
-  for (const marker of overviewMarkers) marker.overlay.setMap(null);
-  overviewMarkers = [];
+  clearOverviewMarkers();
   if (!overviewMap || !overviewMaps) return;
   const pins = namedPlaces().filter((place) => place.geo);
   if (!pins.length) {
+    overviewRenderedZoom = null;
     setOverviewMapState("empty");
     return;
   }
   setOverviewMapState("ready");
+  renderOverviewMarkers(pins);
   const bounds = new overviewMaps.LatLngBounds();
   for (const place of pins) {
-    const overlay = createOverviewPin(place);
-    overviewMarkers.push({ place, overlay });
     bounds.extend({ lat: place.geo.latitude, lng: place.geo.longitude });
   }
   if (pins.length === 1) {
@@ -779,7 +886,23 @@ function syncOverviewPins() {
   updateOverviewPinSelection();
 }
 
-function createOverviewPin(place) {
+function zoomToOverviewCluster(places) {
+  if (!overviewMap || !overviewMaps) return;
+  const distinct = new Set(
+    places.map((place) => `${place.geo.latitude},${place.geo.longitude}`),
+  );
+  if (distinct.size === 1) {
+    selectOverviewPlace(places[0], { scrollDetail: true });
+    return;
+  }
+  const bounds = new overviewMaps.LatLngBounds();
+  for (const place of places) {
+    bounds.extend({ lat: place.geo.latitude, lng: place.geo.longitude });
+  }
+  overviewMap.fitBounds(bounds, 80);
+}
+
+function createOverviewPin(place, size, index) {
   const maps = overviewMaps;
   const map = overviewMap;
   class PlacePinOverlay extends maps.OverlayView {
@@ -792,6 +915,10 @@ function createOverviewPin(place) {
     onAdd() {
       const element = document.createElement("div");
       element.className = "overview-pin";
+      element.style.setProperty("--pin-w", `${size.width}px`);
+      element.style.setProperty("--pin-h", `${size.height}px`);
+      if (place.photo_count > 1) element.classList.add("stacked");
+      if (index % 2 === 1) element.classList.add("tape-sky");
       const button = document.createElement("button");
       button.type = "button";
       button.className = "overview-pin-button";
@@ -846,6 +973,84 @@ function createOverviewPin(place) {
     }
   }
   return new PlacePinOverlay();
+}
+
+function createOverviewCluster(places, size) {
+  const maps = overviewMaps;
+  const map = overviewMap;
+  const center = {
+    latitude: places.reduce((sum, place) => sum + place.geo.latitude, 0) / places.length,
+    longitude: places.reduce((sum, place) => sum + place.geo.longitude, 0) / places.length,
+  };
+  class ClusterOverlay extends maps.OverlayView {
+    constructor() {
+      super();
+      this.pinElement = null;
+      this.setMap(map);
+    }
+
+    onAdd() {
+      const element = document.createElement("div");
+      element.className = "overview-cluster";
+      element.style.setProperty("--cluster-size", `${size}px`);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "overview-cluster-button";
+      button.setAttribute("aria-label", `放大查看 ${places.length} 个足迹`);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        zoomToOverviewCluster(places);
+      });
+      const stack = document.createElement("span");
+      stack.className = "overview-cluster-stack";
+      const covers = places.filter((place) => place.cover_thumb_url).slice(0, 3);
+      if (covers.length) {
+        for (const place of covers) {
+          const img = document.createElement("img");
+          img.src = place.cover_thumb_url;
+          img.alt = "";
+          img.loading = "lazy";
+          stack.appendChild(img);
+        }
+      } else {
+        const placeholder = document.createElement("span");
+        placeholder.className = "overview-cluster-placeholder";
+        placeholder.textContent = "足迹";
+        stack.appendChild(placeholder);
+      }
+      const count = document.createElement("span");
+      count.className = "overview-cluster-count";
+      count.textContent = String(places.length);
+      stack.appendChild(count);
+      const label = document.createElement("span");
+      label.className = "overview-cluster-label";
+      label.textContent = `${places.length} 个足迹`;
+      button.append(stack, label);
+      element.appendChild(button);
+      this.pinElement = element;
+      this.getPanes().overlayMouseTarget.appendChild(element);
+    }
+
+    draw() {
+      if (!this.pinElement) return;
+      const projection = this.getProjection();
+      if (!projection) return;
+      const point = projection.fromLatLngToDivPixel(
+        new maps.LatLng(center.latitude, center.longitude),
+      );
+      if (!point) return;
+      this.pinElement.style.left = `${point.x}px`;
+      this.pinElement.style.top = `${point.y}px`;
+    }
+
+    onRemove() {
+      if (this.pinElement) {
+        this.pinElement.remove();
+        this.pinElement = null;
+      }
+    }
+  }
+  return new ClusterOverlay();
 }
 
 async function loadPhotos(page = 0, preserveSelection = false) {
