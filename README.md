@@ -21,6 +21,7 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 - **前端**：静态 HTML + 原生 JS（无框架 / 无构建链）
 - **存储**：Cloudflare R2（照片二进制 + `index.json` 元数据索引）
 - **图片处理**：Pillow + rawpy（佳能 CR2）+ pillow-heif（HEIC），异步生成缩略图/浏览图两级 WebP 与 CR2 标准 JPEG
+- **地理位置**：Pillow/pillow-heif 自动读取照片 EXIF GPS；Google Maps JavaScript API 地图选点 + 服务端 Google Geocoding API 地址搜索/逆地理编码，不可用时降级为手动输入
 - **传输**：R2 Presigned URL 直连（后端只签名，图片/上传/下载不经过容器），浏览器端生成 ZIP
 - **部署**：Cloudflare Workers + Cloudflare Containers（production / test 双环境，自定义域名）
 
@@ -32,10 +33,11 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 
 - 🔒 **私密访问**：共享口令 + 签名 Cookie，完全私有
 - 🌍 **全球访问**：部署在 Cloudflare 边缘网络，出国旅行也能低延迟访问
-- 📦 **照片持久化存储**：照片保存在 Cloudflare R2，取图经后端鉴权后流式回传
+- 📦 **照片持久化存储**：照片保存在 Cloudflare R2，前端通过鉴权接口获取 presigned URL 直连读取
 - 🖼️ **多格式上传与自动转换**：支持 `jpg/jpeg/png/webp/cr2/heif`（单文件 ≤ 50MB）；前端只加载 WebP（网格缩略图 + 点击灯箱浏览图），CR2 额外转换为全尺寸 JPEG；旧照片无 WebP 时显示占位
 - ☑️ **批量上传 / 下载 / 删除**：多选自动分批直传 R2；多格式勾选（原图 / WebP / 标准 JPEG）下载，由浏览器生成 ZIP；单张与批量删除
 - 🔍 **搜索与筛选**：按关键词搜索 + 按原始格式（JPEG/PNG/WebP/CR2/HEIF）筛选（后端查询接口亦支持 `location` / `start` / `end`，前端地点/时间筛选待后续迭代）
+- 📍 **地理信息**：上传后自动读取 iPhone/JPEG/HEIC EXIF GPS 并静默回填坐标与地点；上传后可单张或批量通过地图弹窗编辑地点（地图点选/拖拽、地址搜索、手动文本/经纬度降级、清除地点）
 - 🧸 **温馨可爱的前端**：温暖治愈的视觉风格
 
 > 访问地址：生产 https://piggyvoyager.app ｜ 测试 https://test.piggyvoyager.app
@@ -50,9 +52,9 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 接口层（api） → 应用层（service） → 领域层（domain） ← 基础设施层（infrastructure）
 ```
 
-- 领域层是核心（`Photo`、`Album`、`SearchQuery`），不依赖任何上层
+- 领域层是核心（`Photo`、`Album`、`SearchQuery`、`GeoPoint`），不依赖任何上层
 - 基础设施能力协议定义在 `app/service/protocols/`，由 Service 消费
-- 基础设施层以结构子类型实现协议（R2 存储/仓库、Cookie 认证）
+- 基础设施层以结构子类型实现协议（R2 存储/仓库、Cookie 认证、Pillow EXIF 提取、Google Geocoding）
 - 组合根 `app/bootstrap.py` 负责创建实现、加载索引并注入 `app.state`
 - 应用层只做用例编排，不包含业务逻辑
 
@@ -66,10 +68,10 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 app/
   bootstrap.py        # 组合根：创建并注入基础设施与服务
   config.py           # Settings（Pydantic BaseSettings）
-  api/                # 接口层：路由、认证依赖、错误处理
-  service/            # 应用层：用例编排 + protocols/ 能力协议
-  domain/             # 领域层：Photo、Album（聚合根）、SearchQuery
-  infrastructure/     # 基础设施层：R2 客户端/存储/仓库、Cookie 认证
+  api/                # 接口层：路由、认证依赖、错误处理（含 /api/config 与 /api/geo/*）
+  service/            # 应用层：用例编排 + protocols/ 能力协议（含地理服务）
+  domain/             # 领域层：Photo、Album（聚合根）、SearchQuery、GeoPoint
+  infrastructure/     # 基础设施层：R2、Cookie 认证、Pillow EXIF、Google Geocoding
 static/               # 前端静态资源（HTML / JS / CSS，zip.js 浏览器端 ZIP 生成）
 src/                  # Cloudflare Worker 入口（代理到 Container）
 tests/                # 单元测试
@@ -121,4 +123,4 @@ pytest
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10 已在测试环境部署；M12 地理信息功能开发中，12.1–12.5 已完成）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10 已在测试环境部署；M12 地理信息功能已完成，待合并部署测试环境验证）

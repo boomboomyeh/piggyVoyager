@@ -12,6 +12,8 @@ declare global {
       AUTH_PASSWORD: string;
       SESSION_SECRET_KEY: string;
       COOKIE_SECURE: string;
+      GOOGLE_MAPS_API_KEY: string;
+      GOOGLE_GEOCODING_API_KEY: string;
     }
   }
 }
@@ -27,6 +29,8 @@ export class PiggyVoyagerContainer extends Container {
     AUTH_PASSWORD: env.AUTH_PASSWORD,
     SESSION_SECRET_KEY: env.SESSION_SECRET_KEY,
     COOKIE_SECURE: env.COOKIE_SECURE,
+    GOOGLE_MAPS_API_KEY: env.GOOGLE_MAPS_API_KEY,
+    GOOGLE_GEOCODING_API_KEY: env.GOOGLE_GEOCODING_API_KEY,
   };
 }
 

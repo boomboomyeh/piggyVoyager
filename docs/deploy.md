@@ -34,7 +34,7 @@ Cloudflare R2（S3 兼容）
 | `workers_dev` / `preview_urls` | `false` / `false` | `false` / `false` |
 | Container | 独立应用，`max_instances: 1`，`instance_type: basic` | 独立应用，`max_instances: 1`，`instance_type: basic` |
 | `observability.enabled` | `true` | `true` |
-| Secret（各自 4 个） | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY` | 同左（独立值） |
+| Secret（各自 6 个） | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY` | 同左（独立值） |
 
 要点：
 
@@ -61,7 +61,7 @@ Cloudflare R2（S3 兼容）
 > `R2_ACCOUNT_ID` 为非敏感配置，直接写在 `wrangler.jsonc` 每个环境的 `vars` 中；桶名同样在 `vars` 中配置。
 > R2 API Token 的 **Token value** 是 Cloudflare REST API 的 Bearer Token，本项目不使用；S3 访问只需要 **Access Key ID + Secret Access Key**。
 
-### 2.2 Cloudflare Worker Secret（每个环境各 4 个）
+### 2.2 Cloudflare Worker Secret（每个环境各 6 个）
 
 | Secret | 说明 |
 |--------|------|
@@ -69,6 +69,17 @@ Cloudflare R2（S3 兼容）
 | `R2_SECRET_ACCESS_KEY` | 对应环境 R2 API Token 的 Secret Access Key |
 | `AUTH_PASSWORD` | 共享登录口令（生产/测试建议不同） |
 | `SESSION_SECRET_KEY` | Cookie 签名密钥；可用 `python -c "import secrets; print(secrets.token_hex(32))"` 生成 |
+| `GOOGLE_MAPS_API_KEY` | 浏览器端 Google Maps Key；对应环境专用，限制 HTTP Referer |
+| `GOOGLE_GEOCODING_API_KEY` | 服务端 Google Geocoding API Key；对应环境专用，限制 Geocoding API |
+
+Google Cloud 侧使用单个 GCP 项目，准备 4 个 API Key 与两个环境对应：
+
+| 环境 | `GOOGLE_MAPS_API_KEY` | `GOOGLE_GEOCODING_API_KEY` |
+|------|------------------------|-----------------------------|
+| production | `piggyvoyager-maps-web-prod`（Referer：`https://piggyvoyager.app/*`；API 限制 Maps JavaScript API） | `piggyvoyager-geocoding-prod`（无应用限制；API 限制 Geocoding API） |
+| test | `piggyvoyager-maps-web-test`（Referer：`https://test.piggyvoyager.app/*`、`http://localhost:8000/*`、`http://127.0.0.1:8000/*`；API 限制 Maps JavaScript API） | `piggyvoyager-geocoding-test`（无应用限制；API 限制 Geocoding API） |
+
+需在 GCP 项目中启用 **Maps JavaScript API**（`maps-backend.googleapis.com`）和 **Geocoding API**（`geocoding-backend.googleapis.com`）。Key 值只在本地/Cloudflare Secret 中使用，禁止写入仓库或聊天记录。
 
 ### 2.3 GitHub Actions 配置
 
@@ -148,8 +159,11 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
 | `session_max_age_seconds` | `SESSION_MAX_AGE_SECONDS` | 未在 wrangler 配置中下发 | `604800`（7 天） |
 | `r2_endpoint_url` | `R2_ENDPOINT_URL` | 未在 wrangler 配置中下发 | 自动推导 `https://<account_id>.r2.cloudflarestorage.com` |
 | `metadata_index_key` | `METADATA_INDEX_KEY` | 未在 wrangler 配置中下发 | `index.json` |
+| `google_maps_api_key` | `GOOGLE_MAPS_API_KEY` | Worker Secret | `None`（未配置时前端仅手动输入地点/坐标） |
+| `google_geocoding_api_key` | `GOOGLE_GEOCODING_API_KEY` | Worker Secret | `None`（未配置时搜索/逆地理编码返回空） |
+| `google_geocoding_timeout_seconds` | `GOOGLE_GEOCODING_TIMEOUT_SECONDS` | 未在 wrangler 配置中下发 | `5.0`（0–30 秒） |
 
-> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把前 7 项传给容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY` 或 `SESSION_MAX_AGE_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
+> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把 9 个字段（`R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`）传给容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS` 或 `GOOGLE_GEOCODING_TIMEOUT_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
 
 ---
 
@@ -192,7 +206,7 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
 1. 打包 `src/index.ts` 并上传 Worker（名称、`vars`、`routes`、Durable Object 绑定、Container 配置）
 2. 根据 `container.image`（`./Dockerfile`）构建并推送容器镜像
 3. 创建/更新对应环境的 Container 应用与自定义域名（首次部署自动创建 DNS 与证书）
-4. 校验该环境 `secrets.required` 中的 4 个 Secret 是否已存在（只校验存在，不会覆盖）
+4. 校验该环境 `secrets.required` 中的 6 个 Secret 是否已存在（只校验存在，不会覆盖）
 
 ---
 
@@ -218,12 +232,16 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
    npx wrangler secret put R2_SECRET_ACCESS_KEY --env production
    npx wrangler secret put AUTH_PASSWORD --env production
    npx wrangler secret put SESSION_SECRET_KEY --env production
+   npx wrangler secret put GOOGLE_MAPS_API_KEY --env production
+   npx wrangler secret put GOOGLE_GEOCODING_API_KEY --env production
 
-   # test（使用测试桶的 Token、测试口令与独立签名密钥）
+   # test（使用测试桶的 Token、测试口令、独立签名密钥与测试 Google Key）
    npx wrangler secret put R2_ACCESS_KEY_ID --env test
    npx wrangler secret put R2_SECRET_ACCESS_KEY --env test
    npx wrangler secret put AUTH_PASSWORD --env test
    npx wrangler secret put SESSION_SECRET_KEY --env test
+   npx wrangler secret put GOOGLE_MAPS_API_KEY --env test
+   npx wrangler secret put GOOGLE_GEOCODING_API_KEY --env test
    ```
 
 6. 确认 Secret：`npx wrangler secret list --env production`、`npx wrangler secret list --env test`
@@ -261,9 +279,11 @@ npx wrangler deploy --env test --dry-run
 4. 点击缩略图打开灯箱，确认加载浏览图 WebP；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
 5. 勾选照片，测试多格式下载（原图/WebP/标准 JPEG）生成的 ZIP 内容与回退规则；测试单个/批量删除
 6. 用 `keyword` 与格式下拉框筛选确认命中
-7. 无痕窗口访问 `/api/photos`、`/api/session`，确认返回 401
-8. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
-9. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
+7. 打开照片「编辑地点」，确认地图可加载、点击/拖拽选点可回填地址，或地图不可用时自动降级为手动文本/经纬度输入；保存后刷新页面地点仍保留
+8. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点；多选照片测试批量「编辑地点」与清除地点
+9. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
+10. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
+11. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
 
 > Windows 本机 curl 若出现 `CRYPT_E_REVOCATION_OFFLINE`，可加 `--ssl-no-revoke` 跳过本机 CRL 检查；浏览器不受影响。
 
@@ -291,7 +311,7 @@ npx wrangler dev --env test
 ```
 
 - `wrangler.jsonc` 的 `containers`、`vars`、`secrets`、`routes` 都定义在环境块中，必须带 `--env test` 或 `--env production`
-- `.dev.vars` 中提供 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY` 等本地 Secret
+- `.dev.vars` 中提供 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY` 等本地 Secret；如需本地验证地图/地理编码，再加入 `GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`（未配置时地图隐藏、地理接口降级为空，页面仍可用）
 - 本地调试通常直接用 `uvicorn` 更轻量；只有需要验证 Worker/Container 链路时再用 `wrangler dev`
 
 ---
@@ -317,14 +337,17 @@ npx wrangler dev --env test
 
 | 现象 | 排查 |
 |------|------|
-| 容器启动失败 / R2 连接错误 | 检查对应环境 `vars` 与 4 个 Secret 是否齐全；R2 Token 是否有对应桶读写权限 |
-| 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 4 个名称都在；重新 `secret put --env <env>` |
+| 容器启动失败 / R2 连接错误 | 检查对应环境 `vars` 与 6 个 Secret 是否齐全；R2 Token 是否有对应桶读写权限 |
+| 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 6 个名称都在；重新 `secret put --env <env>` |
 | 列表偶发不一致/数据丢失 | 确认 `max_instances` 仍为 `1`；确认没有旧 Worker 指向同一 R2 桶 |
 | 登录后 Cookie 未生效 | 线上 `COOKIE_SECURE=true` 且必须走 HTTPS；检查浏览器是否拦截 Cookie |
 | CR2/HEIF 转换很慢或容器被 OOM | 图像解码/编码占用额外内存；确认只处理少量并发任务，必要时将 `instance_type` 从 `basic` 升级 |
 | 浏览器直传/下载报 CORS 错误 | 检查对应桶 CORS 是否包含当前站点 Origin（本地为 `http://localhost:8000` / `http://127.0.0.1:8000`）及 `GET/HEAD/PUT`、`Content-Type`、`Range` |
 | presigned URL 返回 403 / ExpiredRequest | URL 默认 3600 秒过期，刷新页面重新获取；确认电脑时钟准确 |
 | 上传后 confirm 报「文件内容与扩展名不匹配」 | 前端上传时须按 presign 返回的 `headers`（`Content-Type`）PUT，且文件实际格式与扩展名一致 |
+| 地图弹窗不显示地图，只有手动输入 | 检查 `/api/config` 是否返回 `google_maps_api_key`、Worker Secret 是否配置；检查 Google Cloud Key 的 Referer 限制是否匹配当前域名、是否启用 Maps JavaScript API；网络无法访问 Google 时自动降级属预期行为 |
+| 地址搜索/逆地理编码无结果 | 检查 `GOOGLE_GEOCODING_API_KEY` 是否配置、是否启用 Geocoding API 且 Key 限制正确；查看容器日志中的 Geocoding 警告（不会打印 Key） |
+| 照片转换后没有自动地点 | 仅 JPEG/HEIC 等 Pillow 可读 EXIF 格式会解析 GPS；CR2 不解析 EXIF GPS；无 GPS 或逆地理编码失败时保留坐标或为空，可在照片上手动「编辑地点」 |
 | 自定义域名无法访问 | 确认域名 Zone 已激活、`routes` 已声明 `custom_domain: true`、部署日志已创建域名 |
 | 本地 `wrangler dev` 起容器失败 | 确认 Docker 已启动；命令是否带 `--env test`；`.dev.vars` 是否齐全 |
 | 部署时报 Actions 权限错误 | 检查 `CLOUDFLARE_API_TOKEN` 是否包含 Workers Scripts:Edit、Workers Containers:Edit 等权限 |
