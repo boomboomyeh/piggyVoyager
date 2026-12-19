@@ -293,14 +293,15 @@ npx wrangler deploy --env test --dry-run
 3. 上传照片（多选/拖入）：浏览器直连 R2 PUT 原图 → confirm 成功 → 列表出现「转换中」→ 完成后显示缩略图 WebP
 4. 点击缩略图打开灯箱，确认加载浏览图 WebP；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
 5. 勾选照片，测试多格式下载（原图/WebP/标准 JPEG）生成的 ZIP 内容与回退规则；测试单个/批量删除
-6. 用 `keyword` 与格式下拉框筛选确认命中
+6. 用关键词搜索地点/备注/标签确认命中，并确认首页「我们的旅行足迹」地点卡片可筛选照片流
 7. 登录测试环境：输入口令后应出现 6 位验证码输入框；输入验证器当前验证码后进入相册；错误验证码提示失败，重复使用同一时间片应被拒绝
 8. 访问 `/docs`、`/redoc`、`/openapi.json`、`/key.json`、`/.git/config`，确认均返回 404（扫描路径由 Worker 直接拦截）
 9. 打开照片「编辑地点」，确认地图可加载、点击/拖拽选点可回填地址，或地图不可用时自动降级为手动文本/经纬度输入；保存后刷新页面地点仍保留
-10. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点；多选照片测试批量「编辑地点」与清除地点
-11. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
-12. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
-13. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
+10. 用 iPhone Safari 打开测试环境并「分享 → 添加到主屏幕」，确认主屏幕图标、standalone 窗口与安全区显示正常；检查 `/manifest.webmanifest`、`/icons/icon-192.png` 等静态资源可访问
+11. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点；多选照片测试批量「编辑地点」与清除地点
+12. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
+13. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
+14. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
 
 > Windows 本机 curl 若出现 `CRYPT_E_REVOCATION_OFFLINE`，可加 `--ssl-no-revoke` 跳过本机 CRL 检查；浏览器不受影响。
 

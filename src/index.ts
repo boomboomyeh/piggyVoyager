@@ -1,6 +1,13 @@
 import { Container, getContainer } from "@cloudflare/containers";
 
-const ALLOWED_STATIC_PATHS = new Set(["/", "/index.html", "/app.js", "/zip.js", "/style.css"]);
+const ALLOWED_STATIC_PATHS = new Set([
+  "/",
+  "/index.html",
+  "/app.js",
+  "/zip.js",
+  "/style.css",
+  "/manifest.webmanifest",
+]);
 
 declare global {
   namespace Cloudflare {
@@ -47,7 +54,11 @@ export class PiggyVoyagerContainer extends Container {
 }
 
 function isAllowedPath(pathname: string): boolean {
-  return ALLOWED_STATIC_PATHS.has(pathname) || pathname.startsWith("/api/");
+  return (
+    ALLOWED_STATIC_PATHS.has(pathname) ||
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/icons/")
+  );
 }
 
 function notFoundResponse(): Response {
