@@ -15,6 +15,7 @@ declare global {
       COOKIE_SECURE: string;
       GOOGLE_MAPS_API_KEY: string;
       GOOGLE_GEOCODING_API_KEY: string;
+      TOTP_SECRET: string;
     }
   }
 }
@@ -35,10 +36,12 @@ export class PiggyVoyagerContainer extends Container {
       COOKIE_SECURE: env.COOKIE_SECURE,
       GOOGLE_MAPS_API_KEY: env.GOOGLE_MAPS_API_KEY,
       GOOGLE_GEOCODING_API_KEY: env.GOOGLE_GEOCODING_API_KEY,
+      TOTP_SECRET: env.TOTP_SECRET,
     };
     console.log("PiggyVoyagerContainer env configured", {
       mapsKeyConfigured: Boolean(env.GOOGLE_MAPS_API_KEY),
       geocodingKeyConfigured: Boolean(env.GOOGLE_GEOCODING_API_KEY),
+      totpConfigured: Boolean(env.TOTP_SECRET),
     });
   }
 }

@@ -28,7 +28,8 @@
           "AUTH_PASSWORD",
           "SESSION_SECRET_KEY",
           "GOOGLE_MAPS_API_KEY",
-          "GOOGLE_GEOCODING_API_KEY"
+          "GOOGLE_GEOCODING_API_KEY",
+          "TOTP_SECRET"
         ]
       },
       "containers": [
@@ -80,7 +81,8 @@
           "AUTH_PASSWORD",
           "SESSION_SECRET_KEY",
           "GOOGLE_MAPS_API_KEY",
-          "GOOGLE_GEOCODING_API_KEY"
+          "GOOGLE_GEOCODING_API_KEY",
+          "TOTP_SECRET"
         ]
       },
       "containers": [

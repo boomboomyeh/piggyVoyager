@@ -34,7 +34,7 @@ Cloudflare R2（S3 兼容）
 | `workers_dev` / `preview_urls` | `false` / `false` | `false` / `false` |
 | Container | 独立应用，`max_instances: 1`，`instance_type: basic` | 独立应用，`max_instances: 1`，`instance_type: basic` |
 | `observability.enabled` | `true` | `true` |
-| Secret（各自 6 个） | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY` | 同左（独立值） |
+| Secret（各自 7 个） | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`、`TOTP_SECRET` | 同左（独立值） |
 
 要点：
 
@@ -61,7 +61,7 @@ Cloudflare R2（S3 兼容）
 > `R2_ACCOUNT_ID` 为非敏感配置，直接写在 `wrangler.jsonc` 每个环境的 `vars` 中；桶名同样在 `vars` 中配置。
 > R2 API Token 的 **Token value** 是 Cloudflare REST API 的 Bearer Token，本项目不使用；S3 访问只需要 **Access Key ID + Secret Access Key**。
 
-### 2.2 Cloudflare Worker Secret（每个环境各 6 个）
+### 2.2 Cloudflare Worker Secret（每个环境各 7 个）
 
 | Secret | 说明 |
 |--------|------|
@@ -71,6 +71,15 @@ Cloudflare R2（S3 兼容）
 | `SESSION_SECRET_KEY` | Cookie 签名密钥；可用 `python -c "import secrets; print(secrets.token_hex(32))"` 生成 |
 | `GOOGLE_MAPS_API_KEY` | 浏览器端 Google Maps Key；对应环境专用，限制 HTTP Referer |
 | `GOOGLE_GEOCODING_API_KEY` | 服务端 Google Geocoding API Key；对应环境专用，限制 Geocoding API |
+| `TOTP_SECRET` | 双人共享 Base32 TOTP 密钥（至少 160 bit）；每个环境独立，用于登录二次验证 |
+
+`TOTP_SECRET` 可用以下命令生成（每个环境单独生成，不要复用、不要提交到仓库）：
+
+```powershell
+python -c "import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())"
+```
+
+将生成的 Base32 密钥分别添加到两人的身份验证器 App（Google Authenticator / 1Password / iOS 密码等）：选择“输入设置密钥”，账户名填写 `PiggyVoyager test` / `PiggyVoyager`，类型选择基于时间（30 秒、6 位数字）。登录时先输入共享口令，再输入验证器当前显示的 6 位验证码。忘记验证器时通过重新生成并更新 `TOTP_SECRET`、重启容器恢复。
 
 Google Cloud 侧使用单个 GCP 项目，准备 4 个 API Key 与两个环境对应：
 
@@ -162,8 +171,12 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
 | `google_maps_api_key` | `GOOGLE_MAPS_API_KEY` | Worker Secret | `None`（未配置时前端仅手动输入地点/坐标） |
 | `google_geocoding_api_key` | `GOOGLE_GEOCODING_API_KEY` | Worker Secret | `None`（未配置时搜索/逆地理编码返回空） |
 | `google_geocoding_timeout_seconds` | `GOOGLE_GEOCODING_TIMEOUT_SECONDS` | 未在 wrangler 配置中下发 | `5.0`（0–30 秒） |
+| `totp_secret` | `TOTP_SECRET` | Worker Secret | `None`（未配置时关闭 TOTP，仅口令登录） |
+| `totp_pending_max_age_seconds` | `TOTP_PENDING_MAX_AGE_SECONDS` | 未在 wrangler 配置中下发 | `300`（5 分钟待验证 Cookie 有效期） |
+| `login_max_failed_attempts` | `LOGIN_MAX_FAILED_ATTEMPTS` | 未在 wrangler 配置中下发 | `5` |
+| `login_failure_window_seconds` | `LOGIN_FAILURE_WINDOW_SECONDS` | 未在 wrangler 配置中下发 | `300` |
 
-> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把 9 个字段（`R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`）传给容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS` 或 `GOOGLE_GEOCODING_TIMEOUT_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
+> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把 10 个字段（`R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`、`TOTP_SECRET`）传给容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS`、`TOTP_PENDING_MAX_AGE_SECONDS`、`LOGIN_MAX_FAILED_ATTEMPTS` 或 `LOGIN_FAILURE_WINDOW_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
 
 ---
 
@@ -206,7 +219,7 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
 1. 打包 `src/index.ts` 并上传 Worker（名称、`vars`、`routes`、Durable Object 绑定、Container 配置）
 2. 根据 `container.image`（`./Dockerfile`）构建并推送容器镜像
 3. 创建/更新对应环境的 Container 应用与自定义域名（首次部署自动创建 DNS 与证书）
-4. 校验该环境 `secrets.required` 中的 6 个 Secret 是否已存在（只校验存在，不会覆盖）
+4. 校验该环境 `secrets.required` 中的 7 个 Secret 是否已存在（只校验存在，不会覆盖）
 
 ---
 
@@ -234,14 +247,16 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
    npx wrangler secret put SESSION_SECRET_KEY --env production
    npx wrangler secret put GOOGLE_MAPS_API_KEY --env production
    npx wrangler secret put GOOGLE_GEOCODING_API_KEY --env production
+   npx wrangler secret put TOTP_SECRET --env production
 
-   # test（使用测试桶的 Token、测试口令、独立签名密钥与测试 Google Key）
+   # test（使用测试桶的 Token、测试口令、独立签名密钥、测试 Google Key 与测试 TOTP Secret）
    npx wrangler secret put R2_ACCESS_KEY_ID --env test
    npx wrangler secret put R2_SECRET_ACCESS_KEY --env test
    npx wrangler secret put AUTH_PASSWORD --env test
    npx wrangler secret put SESSION_SECRET_KEY --env test
    npx wrangler secret put GOOGLE_MAPS_API_KEY --env test
    npx wrangler secret put GOOGLE_GEOCODING_API_KEY --env test
+   npx wrangler secret put TOTP_SECRET --env test
    ```
 
 6. 确认 Secret：`npx wrangler secret list --env production`、`npx wrangler secret list --env test`
@@ -279,11 +294,13 @@ npx wrangler deploy --env test --dry-run
 4. 点击缩略图打开灯箱，确认加载浏览图 WebP；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
 5. 勾选照片，测试多格式下载（原图/WebP/标准 JPEG）生成的 ZIP 内容与回退规则；测试单个/批量删除
 6. 用 `keyword` 与格式下拉框筛选确认命中
-7. 打开照片「编辑地点」，确认地图可加载、点击/拖拽选点可回填地址，或地图不可用时自动降级为手动文本/经纬度输入；保存后刷新页面地点仍保留
-8. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点；多选照片测试批量「编辑地点」与清除地点
-9. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
-10. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
-11. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
+7. 登录测试环境：输入口令后应出现 6 位验证码输入框；输入验证器当前验证码后进入相册；错误验证码提示失败，重复使用同一时间片应被拒绝
+8. 访问 `/docs`、`/redoc`、`/openapi.json`、`/key.json`、`/.git/config`，确认均返回 404（扫描路径由 Worker 直接拦截）
+9. 打开照片「编辑地点」，确认地图可加载、点击/拖拽选点可回填地址，或地图不可用时自动降级为手动文本/经纬度输入；保存后刷新页面地点仍保留
+10. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点；多选照片测试批量「编辑地点」与清除地点
+11. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
+12. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
+13. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
 
 > Windows 本机 curl 若出现 `CRYPT_E_REVOCATION_OFFLINE`，可加 `--ssl-no-revoke` 跳过本机 CRL 检查；浏览器不受影响。
 
@@ -311,7 +328,7 @@ npx wrangler dev --env test
 ```
 
 - `wrangler.jsonc` 的 `containers`、`vars`、`secrets`、`routes` 都定义在环境块中，必须带 `--env test` 或 `--env production`
-- `.dev.vars` 中提供 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY` 等本地 Secret；如需本地验证地图/地理编码，再加入 `GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`（未配置时地图隐藏、地理接口降级为空，页面仍可用）
+- `.dev.vars` 中提供 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY` 等本地 Secret；如需本地验证地图/地理编码，再加入 `GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`；如需本地验证 TOTP，再加入 `TOTP_SECRET`（未配置时关闭 TOTP，仍为口令单步登录）
 - 本地调试通常直接用 `uvicorn` 更轻量；只有需要验证 Worker/Container 链路时再用 `wrangler dev`
 
 ---
@@ -337,8 +354,10 @@ npx wrangler dev --env test
 
 | 现象 | 排查 |
 |------|------|
-| 容器启动失败 / R2 连接错误 | 检查对应环境 `vars` 与 6 个 Secret 是否齐全；R2 Token 是否有对应桶读写权限 |
-| 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 6 个名称都在；重新 `secret put --env <env>` |
+| 容器启动失败 / R2 连接错误 | 检查对应环境 `vars` 与 7 个 Secret 是否齐全；R2 Token 是否有对应桶读写权限 |
+| 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 7 个名称都在；重新 `secret put --env <env>` |
+| 登录后仍只有口令输入、没有 TOTP 步骤 | 检查 `TOTP_SECRET` 是否配置且已生效：查看容器启动日志 `totp_enabled=True`；更新 Secret 后需重启容器/重新部署新镜像使新环境变量进入容器；确认 `src/index.ts` 已转发 `TOTP_SECRET` |
+| TOTP 验证码始终错误 | 确认验证器使用 30 秒、6 位、SHA1 和同一 Base32 Secret；确认手机时间自动同步；确认测试/生产 Secret 未混用；同一时间片验证码不可重复使用，需等下一个 30 秒 |
 | 列表偶发不一致/数据丢失 | 确认 `max_instances` 仍为 `1`；确认没有旧 Worker 指向同一 R2 桶 |
 | 登录后 Cookie 未生效 | 线上 `COOKIE_SECURE=true` 且必须走 HTTPS；检查浏览器是否拦截 Cookie |
 | CR2/HEIF 转换很慢或容器被 OOM | 图像解码/编码占用额外内存；确认只处理少量并发任务，必要时将 `instance_type` 从 `basic` 升级 |

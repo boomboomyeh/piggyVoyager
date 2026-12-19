@@ -32,6 +32,7 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 <img align="right" width="150" hspace="20" src="assets/IMG_3980.gif" alt="功能插画" />
 
 - 🔒 **私密访问**：共享口令 + 签名 Cookie，完全私有
+- 🛡️ **双因素验证与安全加固**：共享口令 + TOTP Authenticator 动态验证码；登录失败限流；关闭 API 文档、Worker 路径白名单边缘拦截、安全响应头与 API no-store
 - 🌍 **全球访问**：部署在 Cloudflare 边缘网络，出国旅行也能低延迟访问
 - 📦 **照片持久化存储**：照片保存在 Cloudflare R2，前端通过鉴权接口获取 presigned URL 直连读取
 - 🖼️ **多格式上传与自动转换**：支持 `jpg/jpeg/png/webp/cr2/heif`（单文件 ≤ 50MB）；前端只加载 WebP（网格缩略图 + 点击灯箱浏览图），CR2 额外转换为全尺寸 JPEG；旧照片无 WebP 时显示占位
@@ -123,4 +124,4 @@ pytest
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10/M12 已在测试环境部署；M13 双因素认证与安全加固开发中，13.1–13.2 已完成）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10/M12 已在测试环境部署；M13 双因素认证与安全加固已完成，待部署测试环境验证）
