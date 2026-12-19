@@ -4,12 +4,29 @@ const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_BATCH_BYTES = 80 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
 const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "cr2", "heic", "heif"]);
+const MAPS_SCRIPT_TIMEOUT_MS = 10000;
+const DEFAULT_MAP_CENTER = { lat: 20, lng: 0 };
+const DEFAULT_MAP_ZOOM = 2;
 
 let currentPage = 0;
 let hasNextPage = false;
 let pollTimer = null;
 let currentPhotos = [];
+let lightboxPhoto = null;
+let mapsConfigPromise = null;
+let mapsLoadPromise = null;
 const selectedIds = new Set();
+const locationEditor = {
+  ids: [],
+  geo: null,
+  source: "manual",
+  map: null,
+  marker: null,
+  saving: false,
+  session: 0,
+  reverseToken: 0,
+  searchToken: 0,
+};
 
 async function api(path, options = {}) {
   const res = await fetch(path, options);
@@ -32,6 +49,15 @@ function setUploadStatus(message) {
   $("upload-status").textContent = message;
 }
 
+function ensureRuntimeConfig() {
+  if (!mapsConfigPromise) {
+    mapsConfigPromise = api("/api/config")
+      .then((data) => (data && data.google_maps_api_key) || null)
+      .catch(() => null);
+  }
+  return mapsConfigPromise;
+}
+
 function clearPoll() {
   if (pollTimer) {
     clearTimeout(pollTimer);
@@ -42,6 +68,8 @@ function clearPoll() {
 function showLogin() {
   clearPoll();
   closeLightbox();
+  closeLocationModal();
+  mapsConfigPromise = null;
   selectedIds.clear();
   currentPhotos = [];
   $("login-view").classList.remove("hidden");
@@ -51,6 +79,7 @@ function showLogin() {
 function showApp() {
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
+  ensureRuntimeConfig();
   loadPhotos(0);
 }
 
@@ -154,7 +183,14 @@ function renderPhotos(photos) {
     deleteButton.className = "delete-single";
     deleteButton.textContent = "删除";
     deleteButton.addEventListener("click", () => deletePhoto(photo));
-    actions.append(select, deleteButton);
+    const editButton = document.createElement("button");
+    editButton.className = "edit-single";
+    editButton.textContent = "编辑地点";
+    editButton.addEventListener("click", () => openLocationEditor([photo]));
+    const cardButtons = document.createElement("div");
+    cardButtons.className = "card-buttons";
+    cardButtons.append(editButton, deleteButton);
+    actions.append(select, cardButtons);
     card.appendChild(actions);
 
     const status = photo.processing_status;
@@ -201,6 +237,7 @@ function createPlaceholder(text) {
 
 function openLightbox(photo) {
   if (!photo.display_url) return;
+  lightboxPhoto = photo;
   const image = $("lightbox-image");
   image.src = photo.display_url;
   image.alt = photo.caption || photo.filename;
@@ -211,6 +248,7 @@ function openLightbox(photo) {
 }
 
 function closeLightbox() {
+  lightboxPhoto = null;
   $("lightbox").classList.add("hidden");
   $("lightbox-image").src = "";
 }
@@ -220,6 +258,7 @@ function updateSelectionBar() {
   bar.classList.toggle("hidden", currentPhotos.length === 0);
   const count = selectedIds.size;
   $("selected-count").textContent = `已选 ${count} 张`;
+  $("edit-location-selected").disabled = count === 0;
   $("delete-selected").disabled = count === 0;
   $("download-selected").disabled = count === 0;
   const selectAll = $("select-all");
@@ -327,6 +366,408 @@ async function downloadSelected() {
   }
 }
 
+function sameGeo(left, right) {
+  if (!left && !right) return true;
+  if (!left || !right) return false;
+  return left.latitude === right.latitude && left.longitude === right.longitude;
+}
+
+function formatCoord(value) {
+  return String(Number(value.toFixed(6)));
+}
+
+function loadGoogleMaps(apiKey) {
+  if (window.google && window.google.maps) return Promise.resolve(window.google.maps);
+  if (!apiKey) return Promise.reject(new Error("未配置地图 Key"));
+  if (mapsLoadPromise) return mapsLoadPromise;
+  mapsLoadPromise = new Promise((resolve, reject) => {
+    const callbackName = "__piggyVoyagerMapsReady";
+    let settled = false;
+    let timer = null;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      delete window[callbackName];
+      if (error) reject(error);
+      else resolve(window.google.maps);
+    };
+    timer = setTimeout(() => finish(new Error("地图加载超时")), MAPS_SCRIPT_TIMEOUT_MS);
+    window[callbackName] = () => finish(null);
+    const script = document.createElement("script");
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&language=zh-CN&loading=async&callback=${callbackName}`;
+    script.async = true;
+    script.defer = true;
+    script.onerror = () => finish(new Error("地图加载失败"));
+    document.head.appendChild(script);
+  });
+  return mapsLoadPromise;
+}
+
+function setLocationMapState(state) {
+  const wrap = $("location-map-wrap");
+  wrap.classList.remove("map-ready", "map-unavailable");
+  if (state === "ready") {
+    wrap.classList.add("map-ready");
+    return;
+  }
+  if (state === "unavailable") {
+    wrap.classList.add("map-unavailable");
+    $("location-map-status").textContent = "地图暂不可用，请手动输入地点和经纬度";
+    return;
+  }
+  $("location-map-status").textContent = "地图加载中...";
+}
+
+function syncLocationMap() {
+  const map = locationEditor.map;
+  const marker = locationEditor.marker;
+  if (!map || !marker) return;
+  if (window.google && window.google.maps && window.google.maps.event) {
+    window.google.maps.event.trigger(map, "resize");
+  }
+  if (!locationEditor.geo) {
+    marker.setVisible(false);
+    map.setCenter(DEFAULT_MAP_CENTER);
+    map.setZoom(DEFAULT_MAP_ZOOM);
+    return;
+  }
+  const position = {
+    lat: locationEditor.geo.latitude,
+    lng: locationEditor.geo.longitude,
+  };
+  marker.setPosition(position);
+  marker.setVisible(true);
+  map.setCenter(position);
+  map.setZoom(15);
+}
+
+async function setupLocationEditorMap(session) {
+  if (locationEditor.map) {
+    setLocationMapState("ready");
+    syncLocationMap();
+    return;
+  }
+  setLocationMapState("loading");
+  const apiKey = await ensureRuntimeConfig();
+  if (session !== locationEditor.session) return;
+  let maps;
+  try {
+    maps = await loadGoogleMaps(apiKey);
+  } catch {
+    if (session === locationEditor.session) setLocationMapState("unavailable");
+    return;
+  }
+  if (session !== locationEditor.session) return;
+  const center = locationEditor.geo
+    ? { lat: locationEditor.geo.latitude, lng: locationEditor.geo.longitude }
+    : DEFAULT_MAP_CENTER;
+  const map = new maps.Map($("location-map"), {
+    center,
+    zoom: locationEditor.geo ? 15 : DEFAULT_MAP_ZOOM,
+    mapTypeControl: false,
+    streetViewControl: false,
+    fullscreenControl: false,
+  });
+  const marker = new maps.Marker({
+    map,
+    position: center,
+    draggable: true,
+    visible: Boolean(locationEditor.geo),
+  });
+  map.addListener("click", (event) => {
+    if (!event.latLng) return;
+    applyGeoToEditor(event.latLng.lat(), event.latLng.lng(), {
+      source: "map",
+      reverse: true,
+    });
+  });
+  marker.addListener("dragend", (event) => {
+    if (!event.latLng) return;
+    applyGeoToEditor(event.latLng.lat(), event.latLng.lng(), {
+      source: "map",
+      reverse: true,
+    });
+  });
+  locationEditor.map = map;
+  locationEditor.marker = marker;
+  setLocationMapState("ready");
+  syncLocationMap();
+}
+
+function applyGeoToEditor(latitude, longitude, options = {}) {
+  const { source = "manual", moveMap = false, reverse = false } = options;
+  locationEditor.geo = { latitude, longitude };
+  locationEditor.source = source;
+  $("location-edit-lat").value = formatCoord(latitude);
+  $("location-edit-lng").value = formatCoord(longitude);
+  const marker = locationEditor.marker;
+  if (marker) {
+    const position = { lat: latitude, lng: longitude };
+    marker.setPosition(position);
+    marker.setVisible(true);
+    if (moveMap && locationEditor.map) {
+      locationEditor.map.setCenter(position);
+      locationEditor.map.setZoom(15);
+    }
+  }
+  $("location-modal-error").textContent = "";
+  if (reverse) reverseGeocodeIntoEditor(latitude, longitude);
+}
+
+async function reverseGeocodeIntoEditor(latitude, longitude) {
+  const token = ++locationEditor.reverseToken;
+  try {
+    const data = await api("/api/geo/reverse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ latitude, longitude }),
+    });
+    if (token !== locationEditor.reverseToken || $("location-modal").classList.contains("hidden")) {
+      return;
+    }
+    if (data && data.location) $("location-edit-text").value = data.location;
+  } catch {
+    if (token !== locationEditor.reverseToken || $("location-modal").classList.contains("hidden")) {
+      return;
+    }
+    $("location-modal-error").textContent = "地址解析失败，可手动填写地点文本";
+  }
+}
+
+function handleManualCoordInput() {
+  $("location-modal-error").textContent = "";
+  locationEditor.source = "manual";
+  locationEditor.reverseToken += 1;
+  const latText = $("location-edit-lat").value.trim();
+  const lngText = $("location-edit-lng").value.trim();
+  if (!latText && !lngText) {
+    locationEditor.geo = null;
+    if (locationEditor.marker) locationEditor.marker.setVisible(false);
+    return;
+  }
+  const latitude = Number(latText);
+  const longitude = Number(lngText);
+  const valid =
+    latText &&
+    lngText &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= -90 &&
+    latitude <= 90 &&
+    longitude >= -180 &&
+    longitude <= 180;
+  if (!valid) {
+    locationEditor.geo = null;
+    if (locationEditor.marker) locationEditor.marker.setVisible(false);
+    return;
+  }
+  locationEditor.geo = { latitude, longitude };
+  if (locationEditor.marker) {
+    locationEditor.marker.setPosition({ lat: latitude, lng: longitude });
+    locationEditor.marker.setVisible(true);
+  }
+}
+
+function hideSearchResults() {
+  locationEditor.searchToken += 1;
+  const results = $("location-search-results");
+  results.classList.add("hidden");
+  results.innerHTML = "";
+}
+
+function renderLocationSearchResults(candidates) {
+  const results = $("location-search-results");
+  results.innerHTML = "";
+  if (!candidates.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = "未找到匹配地点";
+    results.appendChild(empty);
+    results.classList.remove("hidden");
+    return;
+  }
+  for (const candidate of candidates) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "search-result";
+    button.textContent = candidate.location;
+    button.addEventListener("click", () => selectLocationCandidate(candidate));
+    results.appendChild(button);
+  }
+  results.classList.remove("hidden");
+}
+
+function selectLocationCandidate(candidate) {
+  if (!candidate || !candidate.geo) return;
+  $("location-edit-text").value = candidate.location || "";
+  applyGeoToEditor(candidate.geo.latitude, candidate.geo.longitude, {
+    source: "map",
+    moveMap: true,
+  });
+  hideSearchResults();
+}
+
+async function performLocationSearch() {
+  const query = $("location-search-input").value.trim();
+  if (!query) return;
+  const token = ++locationEditor.searchToken;
+  const results = $("location-search-results");
+  results.innerHTML = "";
+  results.classList.remove("hidden");
+  results.textContent = "搜索中...";
+  $("location-modal-error").textContent = "";
+  try {
+    const data = await api("/api/geo/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+    if (token !== locationEditor.searchToken || $("location-modal").classList.contains("hidden")) {
+      return;
+    }
+    renderLocationSearchResults((data && data.candidates) || []);
+  } catch (err) {
+    if (token !== locationEditor.searchToken) return;
+    results.classList.add("hidden");
+    results.innerHTML = "";
+    $("location-modal-error").textContent = err.message;
+  }
+}
+
+function openLocationEditor(photos) {
+  if (!photos.length) return;
+  const first = photos[0];
+  const allSameLocation = photos.every(
+    (photo) => (photo.location || "") === (first.location || ""),
+  );
+  const allSameGeo = photos.every((photo) => sameGeo(photo.geo, first.geo));
+  const initialGeo =
+    allSameGeo && first.geo
+      ? { latitude: first.geo.latitude, longitude: first.geo.longitude }
+      : null;
+
+  locationEditor.ids = photos.map((photo) => photo.id);
+  locationEditor.geo = initialGeo;
+  locationEditor.source = "manual";
+  locationEditor.saving = false;
+  locationEditor.reverseToken += 1;
+  locationEditor.searchToken += 1;
+
+  $("location-edit-text").value = allSameLocation ? first.location || "" : "";
+  $("location-edit-lat").value = initialGeo ? formatCoord(initialGeo.latitude) : "";
+  $("location-edit-lng").value = initialGeo ? formatCoord(initialGeo.longitude) : "";
+  $("location-search-input").value = "";
+  $("location-search-results").classList.add("hidden");
+  $("location-search-results").innerHTML = "";
+  $("location-modal-title").textContent =
+    photos.length === 1 ? "编辑地点" : `编辑地点（${photos.length} 张）`;
+  const mismatch = photos.length > 1 && (!allSameLocation || !allSameGeo);
+  $("location-modal-hint").textContent = mismatch
+    ? "所选照片的地点不完全一致，保存后将统一覆盖。"
+    : "";
+  $("location-modal-error").textContent = "";
+  $("location-save-btn").disabled = false;
+  $("location-modal").classList.remove("hidden");
+  document.body.classList.add("modal-open");
+
+  const session = ++locationEditor.session;
+  setupLocationEditorMap(session);
+}
+
+function closeLocationModal() {
+  $("location-modal").classList.add("hidden");
+  locationEditor.session += 1;
+  locationEditor.reverseToken += 1;
+  locationEditor.searchToken += 1;
+  locationEditor.ids = [];
+  locationEditor.saving = false;
+  $("location-save-btn").disabled = false;
+  $("location-modal-error").textContent = "";
+  $("location-search-results").classList.add("hidden");
+  $("location-search-results").innerHTML = "";
+  document.body.classList.remove("modal-open");
+}
+
+function clearLocationEditor() {
+  locationEditor.geo = null;
+  locationEditor.source = "manual";
+  locationEditor.reverseToken += 1;
+  hideSearchResults();
+  $("location-edit-text").value = "";
+  $("location-edit-lat").value = "";
+  $("location-edit-lng").value = "";
+  $("location-search-input").value = "";
+  $("location-modal-error").textContent = "";
+  if (locationEditor.marker) locationEditor.marker.setVisible(false);
+  if (locationEditor.map) {
+    locationEditor.map.setCenter(DEFAULT_MAP_CENTER);
+    locationEditor.map.setZoom(DEFAULT_MAP_ZOOM);
+  }
+}
+
+async function saveLocationEditor() {
+  if (locationEditor.saving) return;
+  $("location-modal-error").textContent = "";
+  const locationText = $("location-edit-text").value.trim();
+  const latText = $("location-edit-lat").value.trim();
+  const lngText = $("location-edit-lng").value.trim();
+
+  let geo = null;
+  if (latText || lngText) {
+    if (!latText || !lngText) {
+      $("location-modal-error").textContent = "请同时填写纬度和经度";
+      return;
+    }
+    const latitude = Number(latText);
+    const longitude = Number(lngText);
+    const valid =
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      longitude >= -180 &&
+      longitude <= 180;
+    if (!valid) {
+      $("location-modal-error").textContent = "经纬度超出范围";
+      return;
+    }
+    geo = { latitude, longitude };
+  }
+
+  const hasLocation = locationText.length > 0;
+  const source = hasLocation || geo ? (locationEditor.source === "map" ? "map" : "manual") : null;
+  const payload = {
+    location: hasLocation ? locationText : null,
+    geo,
+    source,
+  };
+  locationEditor.saving = true;
+  $("location-save-btn").disabled = true;
+  try {
+    if (locationEditor.ids.length === 1) {
+      await api(`/api/photos/${locationEditor.ids[0]}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } else {
+      await api("/api/photos/batch-location", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: locationEditor.ids, ...payload }),
+      });
+    }
+    closeLightbox();
+    closeLocationModal();
+    await loadPhotos(currentPage, true);
+  } catch (err) {
+    $("location-modal-error").textContent = err.message;
+    locationEditor.saving = false;
+    $("location-save-btn").disabled = false;
+  }
+}
+
 function splitUploadBatches(files) {
   const batches = [];
   let current = [];
@@ -364,7 +805,7 @@ function validateSelectedFiles(files) {
   return { valid, errors };
 }
 
-async function uploadBatch(files, batchIndex, batchCount, location, tags, caption) {
+async function uploadBatch(files, batchIndex, batchCount, tags, caption) {
   const errors = [];
   const presign = await api("/api/photos/presign", {
     method: "POST",
@@ -415,7 +856,6 @@ async function uploadBatch(files, batchIndex, batchCount, location, tags, captio
         key: item.key,
         filename: item.filename,
       })),
-      location,
       tags,
       caption,
     }),
@@ -439,13 +879,12 @@ async function upload() {
   }
 
   const batches = splitUploadBatches(valid);
-  const location = $("location").value;
   const tags = $("tags").value;
   const caption = $("caption").value;
   let uploadedCount = 0;
   try {
     for (let i = 0; i < batches.length; i += 1) {
-      const result = await uploadBatch(batches[i], i + 1, batches.length, location, tags, caption);
+      const result = await uploadBatch(batches[i], i + 1, batches.length, tags, caption);
       uploadedCount += result.uploadedCount;
       errors.push(...result.errors);
     }
@@ -464,7 +903,6 @@ async function upload() {
 function hideUploadForm() {
   $("upload-form").classList.add("hidden");
   $("file").value = "";
-  $("location").value = "";
   $("tags").value = "";
   $("caption").value = "";
   setUploadStatus("");
@@ -486,14 +924,42 @@ $("submit-upload").addEventListener("click", upload);
 $("prev-page").addEventListener("click", () => loadPhotos(currentPage - 1));
 $("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));
 $("select-all").addEventListener("change", toggleSelectAll);
+$("edit-location-selected").addEventListener("click", () => {
+  const photos = currentPhotos.filter((photo) => selectedIds.has(photo.id));
+  openLocationEditor(photos);
+});
 $("delete-selected").addEventListener("click", deleteSelected);
 $("download-selected").addEventListener("click", downloadSelected);
 $("lightbox-close").addEventListener("click", closeLightbox);
+$("lightbox-edit-location").addEventListener("click", () => {
+  if (lightboxPhoto) openLocationEditor([lightboxPhoto]);
+});
 $("lightbox").addEventListener("click", (event) => {
   if (event.target === $("lightbox")) closeLightbox();
 });
+$("location-modal-close").addEventListener("click", closeLocationModal);
+$("location-cancel-btn").addEventListener("click", closeLocationModal);
+$("location-clear-btn").addEventListener("click", clearLocationEditor);
+$("location-save-btn").addEventListener("click", saveLocationEditor);
+$("location-search-btn").addEventListener("click", performLocationSearch);
+$("location-search-input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    performLocationSearch();
+  }
+});
+$("location-edit-lat").addEventListener("input", handleManualCoordInput);
+$("location-edit-lng").addEventListener("input", handleManualCoordInput);
+$("location-modal").addEventListener("click", (event) => {
+  if (event.target === $("location-modal")) closeLocationModal();
+});
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeLightbox();
+  if (event.key !== "Escape") return;
+  if (!$("location-modal").classList.contains("hidden")) {
+    closeLocationModal();
+    return;
+  }
+  closeLightbox();
 });
 
 async function checkSession() {
