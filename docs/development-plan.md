@@ -37,7 +37,7 @@
 | M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 经 PR #6 合并 `develop`（`342cc07`）并部署测试环境 |
 | M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 2026-12-18 经 PR #7 合并 `develop`（`90e9d13`）并部署测试环境，端到端验证通过 |
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
-| M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ⏳ 待设计 | 见「M12」章节，设计讨论确认后更新 |
+| M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | 🔄 设计已确认，待开发 | 设计见 `docs/design.md` 第 12 节，任务拆解见「M12」章节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用） | ⏳ 待规划 | 见「M13」章节 |
 | M14 | 前端风格、UI/UX 优化与 iOS 手机端适配 | ⏳ 待规划 | 见「M14」章节 |
 
@@ -168,20 +168,32 @@
 
 ---
 
-## M12 地图选点与地理信息自动填充（待设计）
+## M12 地图选点与地理信息自动填充（设计已确认，待开发）
 
-目标：为照片补充地理位置信息，并支持地图选点与自动填充。
+目标：为照片补充地理位置信息，支持苹果手机 EXIF 自动读取与佳能相机 Web 端地图选点。
 
-- **两类主要相片入口**：
-  1. **苹果手机照片**：上传的 HEIC/JPEG 通常自带 EXIF GPS，期望自动读取并填入照片地理坐标与地点文本（旧照片是否补提取待定）
-  2. **佳能相机照片**：通常通过电脑 web 上传，EXIF 可能无 GPS，需要在地图上选点（倾向 Google Maps，较通用）并逆地理编码自动填充地点文本
-- **候选数据模型**：`Photo` 增加地理坐标（如 `GeoPoint(latitude, longitude)`）与来源标记（`exif` / `map` / `manual`）；`location` 继续作为可读地点文本
-- **候选实现**：
-  - 后端在异步转换管线中使用 Pillow / pillow-heif 读取 JPEG/HEIC EXIF GPS（含 DMS 转换），失败/无 GPS 不阻塞照片入库
-  - 前端地图选点组件：Google Maps JS API 地图点击/拖拽 marker + 地点搜索，逆地理编码回填 `location` 文本；Web 上传确认接口携带坐标与地点
-  - 批量上传时地图选点作用于本批照片（与自带 EXIF GPS 的优先级需明确）
-  - 需考虑 Google Maps API Key 配置（前端 key 限制 HTTP Referrer；服务端逆地理编码 key）、计费配额及中国大陆网络可访问性/降级方案
-- **待确认**：地图 provider 与降级方案、逆地理编码前后端归属、EXIF/手动选点优先级、是否支持上传后编辑地点、是否顺带自动填充 `taken_at`
+已确认的设计决策（更新：上传阶段完全无感，不展示地图/地点步骤）：
+
+- **上传阶段**：仅后端自动解析苹果照片 EXIF GPS 并静默回填 `geo`/`location`；佳能 CR2 等无 GPS 照片正常入库，不要求用户在上传时选点
+- **上传后编辑**：单张照片可点击「编辑地点」；列表勾选多张后支持批量编辑地点，共用地图选点弹窗
+- **地图服务**：Google Maps JS API（地图展示/点击/拖拽 marker + 地址搜索）；脚本加载失败（如大陆网络不可达）降级为手动输入地点文本与经纬度
+- **逆地理编码**：后端 Google Geocoding API（服务端 key）；地图选点、地址搜索和 EXIF 自动提取共用 `GoogleGeocoder`
+- **位置来源与覆盖**：EXIF 自动填入标记 `exif`；地图选点保存标记 `map`（手动输入经纬度标记 `manual`）；手动编辑直接覆盖选中照片的原有位置；支持清空地点/坐标
+- **本轮范围**：上传 EXIF 自动填充 + 上传后单张/批量地点编辑；EXIF 自动填 `taken_at` 作为可选项后续评估
+- **数据模型**：`Photo` 增加 `geo: GeoPoint | None`（lat/lng 校验）、`location_source: exif|map|manual`；`location` 保持可读地点文本
+- **接口**：`GET /api/config`（鉴权，返回浏览器地图 key）、`POST /api/geo/search` / `POST /api/geo/reverse`（后端 Google 代理）、`PATCH /api/photos/{id}`、`PATCH /api/photos/batch-location`（批量地点编辑）；`confirm` 不承载地图选点；`GET /api/photos` 返回 `geo`/`location`/`location_source`
+- **配置**：`GOOGLE_MAPS_API_KEY`（浏览器 key，HTTP Referrer 限制 prod/test 域名）、`GOOGLE_GEOCODING_API_KEY`（服务端 key，限制 Geocoding API）；需启用 Maps JavaScript API + Geocoding API，未配置时前端地图隐藏/仅手动输入
+
+计划任务：
+
+| # | 任务 | 状态 |
+|---|------|------|
+| 12.1 | 领域与元数据：`GeoPoint`、`Photo.geo`/`location_source`、`Settings` Google key、`GET /api/config` | ⏳ 待办 |
+| 12.2 | EXIF GPS 自动提取：`ExifExtractorProtocol` + Pillow/pillow-heif 实现，转换管线静默写入 `geo`/`location`、失败不阻塞 | ⏳ 待办 |
+| 12.3 | 后端地理服务：`GoogleGeocoder`（search/reverse，超时/失败降级）与 `/api/geo/search`、`/api/geo/reverse` 端点 | ⏳ 待办 |
+| 12.4 | 地点编辑接口：`PATCH /api/photos/{id}` 与 `PATCH /api/photos/batch-location`（坐标/文本校验、来源标记、更新索引） | ⏳ 待办 |
+| 12.5 | 前端地图弹窗与单张/批量编辑：照片/灯箱编辑入口、勾选后批量「编辑地点」、Google Maps 组件、手动坐标降级、清除地点 | ⏳ 待办 |
+| 12.6 | 测试与文档同步：EXIF/geocoder/批量编辑 UT、部署文档（Google Key 配置）、`docs/design.md`/README 更新 | ⏳ 待办 |
 
 ## M13 双因素认证（TOTP Authenticator，待规划）
 

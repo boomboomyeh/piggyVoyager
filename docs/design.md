@@ -391,7 +391,48 @@ piggyVoyager/
 
 ---
 
-## 12. 相关文档
+## 12. 地理位置设计（M12，待实现）
+
+### 12.1 数据模型
+
+- 领域值对象 `GeoPoint(BaseModel, frozen=True)`：`latitude: float`（`-90..90`）、`longitude: float`（`-180..180`）
+- `Photo` 新增：
+  - `geo: GeoPoint | None = None`
+  - `location_source: Literal["exif", "map", "manual"] | None = None`
+- `location: str | None` 继续保存可读地点文本（用于搜索/展示），旧照片全部字段缺省为 `None`
+
+### 12.2 用户旅程：上传无感解析 + 后期地图编辑
+
+**上传阶段（无感）**：
+
+1. 苹果手机照片（HEIC/JPEG）：上传后异步转换 worker 用 Pillow / pillow-heif 读取 EXIF GPS IFD，DMS 转十进制，写入 `geo` 并标记 `location_source="exif"`；有坐标且 `location` 为空时由后端 `GoogleGeocoder.reverse` 回填地点文本
+2. 佳能相机照片（CR2，通常无 GPS）：上传过程不弹出地图或地点步骤，`geo` 保持 `None`，照片正常入库展示
+3. 上传表单不提供地图选点/坐标输入；EXIF 解析失败或没有 GPS 不影响上传与转换
+
+**上传后编辑（手动）**：
+
+1. 单张编辑：照片卡片/灯箱「编辑地点」打开地图选点弹窗，保存后 `PATCH /api/photos/{id}`
+2. 批量编辑：列表勾选多张照片后，选择栏「编辑地点」打开同一个地图弹窗，保存后调用批量地点编辑接口，对选中照片统一写入 `geo` / `location`（覆盖原 EXIF 或地图位置；标记 `location_source="map"`，手动输入经纬度标 `manual`）
+3. 地图弹窗支持点击/拖拽 marker、地址搜索、逆地理编码回填可编辑地点文本；支持清除地点/坐标；Google Maps 加载失败时降级为手动地点文本 + 经纬度输入
+
+### 12.3 后端地理能力
+
+- 协议（`app/service/protocols/`）：`ExifExtractorProtocol.extract(content, image_format) -> ExtractedGeo | None`；`GeocoderProtocol.search(query) / reverse(geo)`
+- 基础设施：`PillowExifExtractor`（只依赖 Pillow/pillow-heif）；`GoogleGeocoder`（`httpx` 调用 Google Geocoding API，支持超时与失败降级，不阻塞入库/转换）
+- 配置：
+  - `GOOGLE_MAPS_API_KEY`：浏览器地图 key（HTTP Referrer 限制 prod/test 域名），通过 `GET /api/config`（需登录）下发给前端
+  - `GOOGLE_GEOCODING_API_KEY`：服务端 key（限制 Geocoding API），仅容器内使用
+- 地图组件加载失败或未配置 key 时降级：前端隐藏地图，保留地点文本输入与手动经纬度输入；逆地理编码失败只保留坐标不阻塞
+- API 扩展：
+  - `PATCH /api/photos/{id}`：编辑单张的 `location` / `geo`（`location_source` 随来源更新；清空地点/坐标）
+  - `PATCH /api/photos/batch-location`（或等价批量接口）：请求体 `{"ids": [...], "location": str | null, "geo": GeoPoint | null, "source": "map" | "manual"}`，批量更新选中照片地点/坐标
+  - `POST /api/geo/search`（地址→候选地点）、`POST /api/geo/reverse`（坐标→地点文本）经后端代理 Google Geocoding API
+  - `GET /api/photos`、`GET /api/photos/{id}` 返回 `geo`、`location`、`location_source`
+  - 上传 `confirm` 保持无地理输入；已有的 `location` 字段为兼容保留，不作为本次地图编辑入口
+
+---
+
+## 13. 相关文档
 
 - 开发计划、进度与待办：`docs/development-plan.md`
 - 部署、CI/CD 与运维：`docs/deploy.md`
