@@ -3,6 +3,7 @@ from typing import Any
 
 from app.config import Settings
 from app.infrastructure.cookie_auth import CookieAuth
+from app.infrastructure.pillow_exif_extractor import PillowExifExtractor
 from app.infrastructure.pillow_image_converter import PillowImageConverter
 from app.infrastructure.r2_client import R2Client
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
@@ -24,10 +25,18 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
         settings.session_max_age_seconds,
     )
     converter = PillowImageConverter(settings)
+    exif_extractor = PillowExifExtractor()
 
     album = await repository.load()
     lock = asyncio.Lock()
-    conversion_service = ConversionService(album, storage, repository, lock, converter)
+    conversion_service = ConversionService(
+        album,
+        storage,
+        repository,
+        lock,
+        converter,
+        exif_extractor,
+    )
 
     app_state.settings = settings
     app_state.photo_service = PhotoService(

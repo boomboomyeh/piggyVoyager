@@ -2,6 +2,7 @@ import asyncio
 from uuid import uuid4
 
 from app.domain.album import Album
+from app.domain.geo import GeoPoint
 from app.domain.photo import Photo
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
@@ -18,6 +19,22 @@ class _FakeConverter:
         if self._fail:
             raise RuntimeError("decode failed")
         return ConversionResult(thumb=b"thumb-bytes", webp=b"webp-bytes", jpeg=b"jpeg-bytes")
+
+
+class _FakeExifExtractor:
+    def __init__(
+        self,
+        result: GeoPoint | None = None,
+        *,
+        fail: bool = False,
+    ) -> None:
+        self._result = result
+        self._fail = fail
+
+    def extract(self, _content: bytes, _image_format: object) -> GeoPoint | None:
+        if self._fail:
+            raise RuntimeError("exif failed")
+        return self._result
 
 
 def _pending_photo(r2_key: str = "photos/2024/08/abc.jpg") -> Photo:
@@ -52,6 +69,7 @@ def test_conversion_worker_produces_variants_and_saves_index() -> None:
             repo,
             asyncio.Lock(),
             _FakeConverter(),
+            _FakeExifExtractor(),
         )
         service.start()
         service.enqueue(photo.id)
@@ -80,6 +98,7 @@ def test_conversion_worker_marks_failed_on_error() -> None:
             R2MetadataRepository(client, "index.json"),
             asyncio.Lock(),
             _FakeConverter(fail=True),
+            _FakeExifExtractor(),
         )
         service.start()
         service.enqueue(photo.id)
@@ -88,6 +107,84 @@ def test_conversion_worker_marks_failed_on_error() -> None:
 
         assert failed.processing_error == "decode failed"
         assert failed.webp_key is None
+
+    asyncio.run(_run())
+
+
+def test_conversion_worker_fills_exif_geo() -> None:
+    async def _run() -> None:
+        client = FakeR2Client()
+        photo = _pending_photo()
+        client.objects[photo.r2_key] = (make_image_bytes(), "image/jpeg")
+        album = Album([photo])
+        point = GeoPoint(latitude=35.6762, longitude=139.6503)
+        service = ConversionService(
+            album,
+            R2PhotoStorage(client),
+            R2MetadataRepository(client, "index.json"),
+            asyncio.Lock(),
+            _FakeConverter(),
+            _FakeExifExtractor(point),
+        )
+        service.start()
+        service.enqueue(photo.id)
+        ready = await _wait_for_status(album, photo.id, "ready")
+        await service.stop()
+
+        assert ready.geo == point
+        assert ready.location_source == "exif"
+
+    asyncio.run(_run())
+
+
+def test_conversion_worker_keeps_existing_geo() -> None:
+    async def _run() -> None:
+        client = FakeR2Client()
+        existing = GeoPoint(latitude=10.0, longitude=20.0)
+        photo = _pending_photo().model_copy(update={"geo": existing, "location_source": "manual"})
+        client.objects[photo.r2_key] = (make_image_bytes(), "image/jpeg")
+        album = Album([photo])
+        extracted = GeoPoint(latitude=35.6762, longitude=139.6503)
+        service = ConversionService(
+            album,
+            R2PhotoStorage(client),
+            R2MetadataRepository(client, "index.json"),
+            asyncio.Lock(),
+            _FakeConverter(),
+            _FakeExifExtractor(extracted),
+        )
+        service.start()
+        service.enqueue(photo.id)
+        ready = await _wait_for_status(album, photo.id, "ready")
+        await service.stop()
+
+        assert ready.geo == existing
+        assert ready.location_source == "manual"
+
+    asyncio.run(_run())
+
+
+def test_conversion_worker_ignores_exif_failure() -> None:
+    async def _run() -> None:
+        client = FakeR2Client()
+        photo = _pending_photo()
+        client.objects[photo.r2_key] = (make_image_bytes(), "image/jpeg")
+        album = Album([photo])
+        service = ConversionService(
+            album,
+            R2PhotoStorage(client),
+            R2MetadataRepository(client, "index.json"),
+            asyncio.Lock(),
+            _FakeConverter(),
+            _FakeExifExtractor(fail=True),
+        )
+        service.start()
+        service.enqueue(photo.id)
+        ready = await _wait_for_status(album, photo.id, "ready")
+        await service.stop()
+
+        assert ready.geo is None
+        assert ready.processing_status == "ready"
 
     asyncio.run(_run())
 
@@ -108,6 +205,7 @@ def test_recover_pending_enqueues_unfinished_photos() -> None:
             R2MetadataRepository(client, "index.json"),
             asyncio.Lock(),
             _FakeConverter(),
+            _FakeExifExtractor(),
         )
         service.recover_pending()
         assert service._queued == {pending.id, processing.id}  # type: ignore[attr-defined]

@@ -31,6 +31,7 @@ def test_bootstrap_injects_settings_and_services(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(bootstrap_module, "R2MetadataRepository", _FakeRepository)
     monkeypatch.setattr(bootstrap_module, "CookieAuth", lambda _pw, _key, _max_age: object())
     monkeypatch.setattr(bootstrap_module, "PillowImageConverter", lambda _settings: object())
+    monkeypatch.setattr(bootstrap_module, "PillowExifExtractor", lambda: object())
 
     settings = _settings()
     state = SimpleNamespace()
