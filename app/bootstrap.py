@@ -3,6 +3,7 @@ from typing import Any
 
 from app.config import Settings
 from app.infrastructure.cookie_auth import CookieAuth
+from app.infrastructure.google_geocoder import GoogleGeocoder
 from app.infrastructure.pillow_exif_extractor import PillowExifExtractor
 from app.infrastructure.pillow_image_converter import PillowImageConverter
 from app.infrastructure.r2_client import R2Client
@@ -11,6 +12,7 @@ from app.infrastructure.r2_photo_storage import R2PhotoStorage
 from app.service.album_service import AlbumService
 from app.service.auth_service import AuthService
 from app.service.conversion_service import ConversionService
+from app.service.geo_service import GeoService
 from app.service.photo_service import PhotoService
 
 
@@ -26,6 +28,10 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
     )
     converter = PillowImageConverter(settings)
     exif_extractor = PillowExifExtractor()
+    geocoder = GoogleGeocoder(
+        settings.google_geocoding_api_key,
+        settings.google_geocoding_timeout_seconds,
+    )
 
     album = await repository.load()
     lock = asyncio.Lock()
@@ -36,6 +42,7 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
         lock,
         converter,
         exif_extractor,
+        geocoder,
     )
 
     app_state.settings = settings
@@ -49,5 +56,6 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
     )
     app_state.album_service = AlbumService(album)
     app_state.auth_service = AuthService(auth)
+    app_state.geo_service = GeoService(geocoder)
     app_state.conversion_service = conversion_service
     conversion_service.recover_pending()

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from PIL import Image
 
 from app.config import Settings
+from app.domain.geo import GeoPoint, GeoSearchCandidate
 from app.infrastructure.r2_client import R2Client
 
 
@@ -60,6 +61,42 @@ class FakeR2Client(R2Client):
         return f"https://fake-r2.example/{key}?upload={content_type}&X-Amz-Expires={expires_in}"
 
 
+class FakeGeocoder:
+    """In-memory GeocoderProtocol double for tests."""
+
+    def __init__(
+        self,
+        *,
+        search_results: list[GeoSearchCandidate] | None = None,
+        reverse_result: str | None = "Tokyo",
+        fail: bool = False,
+    ) -> None:
+        self.search_results = search_results
+        self.reverse_result = reverse_result
+        self._fail = fail
+        self.queries: list[str] = []
+        self.reverse_points: list[GeoPoint] = []
+
+    async def search(self, query: str) -> list[GeoSearchCandidate]:
+        self.queries.append(query)
+        if self._fail:
+            raise RuntimeError("search failed")
+        if self.search_results is not None:
+            return self.search_results
+        return [
+            GeoSearchCandidate(
+                location="Tokyo",
+                geo=GeoPoint(latitude=35.6762, longitude=139.6503),
+            )
+        ]
+
+    async def reverse(self, geo: GeoPoint) -> str | None:
+        self.reverse_points.append(geo)
+        if self._fail:
+            raise RuntimeError("reverse failed")
+        return self.reverse_result
+
+
 async def collect_stream(stream: AsyncIterator[bytes]) -> bytes:
     return b"".join([chunk async for chunk in stream])
 
@@ -85,6 +122,7 @@ def make_settings(
     presigned_url_expires_seconds: int = 3600,
     google_maps_api_key: str | None = None,
     google_geocoding_api_key: str | None = None,
+    google_geocoding_timeout_seconds: float = 5.0,
 ) -> Settings:
     return Settings(
         r2_account_id="account",
@@ -102,4 +140,5 @@ def make_settings(
         presigned_url_expires_seconds=presigned_url_expires_seconds,
         google_maps_api_key=google_maps_api_key,
         google_geocoding_api_key=google_geocoding_api_key,
+        google_geocoding_timeout_seconds=google_geocoding_timeout_seconds,
     )

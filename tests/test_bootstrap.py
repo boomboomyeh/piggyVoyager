@@ -9,6 +9,7 @@ from app.domain.album import Album
 from app.service.album_service import AlbumService
 from app.service.auth_service import AuthService
 from app.service.conversion_service import ConversionService
+from app.service.geo_service import GeoService
 from app.service.photo_service import PhotoService
 from tests.helpers import make_settings
 
@@ -32,6 +33,7 @@ def test_bootstrap_injects_settings_and_services(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(bootstrap_module, "CookieAuth", lambda _pw, _key, _max_age: object())
     monkeypatch.setattr(bootstrap_module, "PillowImageConverter", lambda _settings: object())
     monkeypatch.setattr(bootstrap_module, "PillowExifExtractor", lambda: object())
+    monkeypatch.setattr(bootstrap_module, "GoogleGeocoder", lambda _key, _timeout: object())
 
     settings = _settings()
     state = SimpleNamespace()
@@ -41,4 +43,5 @@ def test_bootstrap_injects_settings_and_services(monkeypatch: pytest.MonkeyPatch
     assert isinstance(state.photo_service, PhotoService)
     assert isinstance(state.album_service, AlbumService)
     assert isinstance(state.auth_service, AuthService)
+    assert isinstance(state.geo_service, GeoService)
     assert isinstance(state.conversion_service, ConversionService)

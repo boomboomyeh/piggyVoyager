@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     presigned_url_expires_seconds: int = Field(default=3600, ge=1, le=604800)
     google_maps_api_key: str | None = None
     google_geocoding_api_key: str | None = None
+    google_geocoding_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
 
     @property
     def r2_endpoint(self) -> str:

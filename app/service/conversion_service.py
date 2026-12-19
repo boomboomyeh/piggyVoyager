@@ -9,6 +9,7 @@ from app.domain.geo import GeoPoint
 from app.domain.image_format import ImageFormat, detect_image_format
 from app.domain.photo import ProcessingStatus
 from app.service.protocols.exif_extractor import ExifExtractorProtocol
+from app.service.protocols.geocoder import GeocoderProtocol
 from app.service.protocols.image_converter import ImageConverterProtocol
 from app.service.protocols.metadata_repository import MetadataRepositoryProtocol
 from app.service.protocols.photo_storage import PhotoStorageProtocol
@@ -29,6 +30,7 @@ class ConversionService:
         lock: asyncio.Lock,
         converter: ImageConverterProtocol,
         exif_extractor: ExifExtractorProtocol,
+        geocoder: GeocoderProtocol,
     ) -> None:
         self._album = album
         self._storage = storage
@@ -36,6 +38,7 @@ class ConversionService:
         self._lock = lock
         self._converter = converter
         self._exif_extractor = exif_extractor
+        self._geocoder = geocoder
         self._queue: asyncio.Queue[UUID] = asyncio.Queue()
         self._queued: set[UUID] = set()
         self._task: asyncio.Task[None] | None = None
@@ -117,6 +120,8 @@ class ConversionService:
             return
 
         await self._finish(photo_id, thumb_key, webp_key, jpeg_key, geo, uploaded_keys)
+        if geo is not None:
+            await self._fill_location(photo_id, geo)
 
     async def _set_status(
         self,
@@ -181,6 +186,25 @@ class ConversionService:
                     cleanup = True
         if cleanup:
             await self._cleanup_keys(uploaded_keys)
+
+    async def _fill_location(self, photo_id: UUID, geo: GeoPoint) -> None:
+        current = self._album.get(photo_id)
+        if current is None or current.location is not None or current.location_source != "exif":
+            return
+        try:
+            location = await self._geocoder.reverse(geo)
+        except Exception:
+            logger.warning("Reverse geocoding failed for %s", photo_id, exc_info=True)
+            return
+        if not location:
+            return
+        async with self._lock:
+            current = self._album.get(photo_id)
+            if current is None or current.location is not None or current.location_source != "exif":
+                return
+            updated = current.model_copy(update={"location": location})
+            self._album.add(updated)
+            await self._save_index(photo_id)
 
     async def _fail(self, photo_id: UUID, error: str) -> None:
         message = error[:_MAX_ERROR_LENGTH] if error else "图片转换失败"

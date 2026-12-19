@@ -12,3 +12,12 @@ class GeoPoint(BaseModel):
 
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+class GeoSearchCandidate(BaseModel):
+    """A geocoded place with a formatted address and coordinates."""
+
+    model_config = ConfigDict(frozen=True)
+
+    location: str
+    geo: GeoPoint
