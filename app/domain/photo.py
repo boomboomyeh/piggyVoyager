@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.datetime_types import AwareDatetime
+from app.domain.geo import GeoPoint, LocationSource
 from app.domain.image_format import ImageFormat
 
 ProcessingStatus = Literal["pending", "processing", "ready", "failed"]
@@ -24,6 +25,8 @@ class Photo(BaseModel):
     filename: str
     taken_at: AwareDatetime | None = None
     location: str | None = None
+    geo: GeoPoint | None = None
+    location_source: LocationSource | None = None
     tags: list[str] = Field(default_factory=list)
     caption: str = ""
     created_at: datetime = Field(default_factory=_utc_now)

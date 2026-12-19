@@ -25,6 +25,8 @@ def test_settings_loads_required_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.webp_quality == 82
     assert settings.jpeg_quality == 92
     assert settings.presigned_url_expires_seconds == 3600
+    assert settings.google_maps_api_key is None
+    assert settings.google_geocoding_api_key is None
     assert settings.r2_endpoint == "https://acct.r2.cloudflarestorage.com"
 
 
@@ -33,3 +35,12 @@ def test_settings_uses_custom_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("R2_ENDPOINT_URL", "https://custom.example.com")
     settings = Settings()  # type: ignore[call-arg]
     assert settings.r2_endpoint == "https://custom.example.com"
+
+
+def test_settings_loads_google_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "browser-key")
+    monkeypatch.setenv("GOOGLE_GEOCODING_API_KEY", "server-key")
+    settings = Settings()  # type: ignore[call-arg]
+    assert settings.google_maps_api_key == "browser-key"
+    assert settings.google_geocoding_api_key == "server-key"

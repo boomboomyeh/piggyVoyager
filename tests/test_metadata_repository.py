@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 
 from app.domain.album import Album
+from app.domain.geo import GeoPoint
 from app.domain.photo import Photo
 from app.infrastructure.r2_metadata_repository import (
     R2MetadataRepository,
@@ -24,6 +25,8 @@ def _photo() -> Photo:
         filename="IMG_1234.jpg",
         taken_at=datetime(2024, 8, 15, 10, 30, tzinfo=UTC),
         location="Tokyo",
+        geo=GeoPoint(latitude=35.6762, longitude=139.6503),
+        location_source="exif",
         tags=["trip", "food"],
         caption="ramen",
     )
@@ -44,7 +47,29 @@ def test_serialize_preserves_none_fields() -> None:
     (got,) = deserialize_album(serialize_album(album)).all()
     assert got.taken_at is None
     assert got.location is None
+    assert got.geo is None
+    assert got.location_source is None
     assert got.tags == []
+
+
+def test_deserialize_legacy_photo_without_geo_fields() -> None:
+    payload = json.dumps(
+        {
+            "version": 1,
+            "photos": [
+                {
+                    "id": str(_PHOTO_ID),
+                    "r2_key": "photos/2024/08/abc.jpg",
+                    "filename": "old.jpg",
+                    "tags": [],
+                    "caption": "",
+                }
+            ],
+        }
+    ).encode()
+    (photo,) = deserialize_album(payload).all()
+    assert photo.geo is None
+    assert photo.location_source is None
 
 
 def test_load_missing_index_returns_empty_album() -> None:

@@ -83,6 +83,8 @@ def make_settings(
     webp_quality: int = 82,
     jpeg_quality: int = 92,
     presigned_url_expires_seconds: int = 3600,
+    google_maps_api_key: str | None = None,
+    google_geocoding_api_key: str | None = None,
 ) -> Settings:
     return Settings(
         r2_account_id="account",
@@ -98,4 +100,6 @@ def make_settings(
         webp_quality=webp_quality,
         jpeg_quality=jpeg_quality,
         presigned_url_expires_seconds=presigned_url_expires_seconds,
+        google_maps_api_key=google_maps_api_key,
+        google_geocoding_api_key=google_geocoding_api_key,
     )

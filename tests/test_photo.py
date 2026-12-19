@@ -11,6 +11,8 @@ def test_photo_defaults_optional_fields() -> None:
     photo = Photo(id=uuid4(), r2_key="photos/2024/08/abc.jpg", filename="IMG_1234.jpg")
     assert photo.taken_at is None
     assert photo.location is None
+    assert photo.geo is None
+    assert photo.location_source is None
     assert photo.tags == []
     assert photo.caption == ""
     assert photo.created_at is not None
