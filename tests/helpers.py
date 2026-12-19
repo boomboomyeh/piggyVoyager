@@ -123,6 +123,8 @@ def make_settings(
     google_maps_api_key: str | None = None,
     google_geocoding_api_key: str | None = None,
     google_geocoding_timeout_seconds: float = 5.0,
+    totp_secret: str | None = None,
+    totp_pending_max_age_seconds: int = 300,
 ) -> Settings:
     return Settings(
         r2_account_id="account",
@@ -141,4 +143,6 @@ def make_settings(
         google_maps_api_key=google_maps_api_key,
         google_geocoding_api_key=google_geocoding_api_key,
         google_geocoding_timeout_seconds=google_geocoding_timeout_seconds,
+        totp_secret=totp_secret,
+        totp_pending_max_age_seconds=totp_pending_max_age_seconds,
     )

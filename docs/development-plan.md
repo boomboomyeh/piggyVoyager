@@ -16,7 +16,7 @@
 - 最近发布：M8 + M9 + M10 已合并 `develop`（`90e9d13`，PR #7）并部署测试环境；`main` 仍为 `18c5b89`（M7），M8/M9/M10 择机一起发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）、M13 双因素认证（TOTP）、M14 前端 UI/UX 与 iOS 适配
 - 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M12 地图加载/EXIF 自动定位/手动降级待浏览器实测
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 158 passed）、`npx tsc --noEmit`、`node --check static/*.js`
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 172 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
 
@@ -38,7 +38,7 @@
 | M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 2026-12-18 经 PR #7 合并 `develop`（`90e9d13`）并部署测试环境，端到端验证通过 |
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
 | M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，待合并 `develop` 部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
-| M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | 🔄 开发中 | 13.1 安全加固已完成；见「M13」章节 |
+| M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | 🔄 开发中 | 13.1 安全加固、13.2 TOTP 已完成；见「M13」章节 |
 | M14 | 前端风格、UI/UX 优化与 iOS 手机端适配 | ⏳ 待规划 | 见「M14」章节 |
 
 ---
@@ -210,7 +210,7 @@
 | # | 任务 | 状态 |
 |---|------|------|
 | 13.1 | 安全加固：Worker 路径白名单、关闭 FastAPI 文档、安全响应头、API no-store、登录失败限流 | ✅ 已完成 |
-| 13.2 | TOTP 后端：`pyotp`、`TOTP_SECRET` 配置、两步登录接口、防重放、前端第二步输入 | ⏳ 待办 |
+| 13.2 | TOTP 后端：`pyotp`、`TOTP_SECRET` 配置、两步登录接口、防重放、前端第二步输入 | ✅ 已完成 |
 | 13.3 | 部署与验证：Worker Secret 配置、测试环境部署与日志/安全头验证、文档同步 | ⏳ 待办 |
 
 ## M14 前端风格、UI/UX 优化与 iOS 适配（待规划）
