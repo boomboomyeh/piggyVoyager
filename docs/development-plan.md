@@ -16,7 +16,7 @@
 - 最近发布：M8 + M9 + M10 已合并 `develop`（`90e9d13`，PR #7）并部署测试环境；`main` 仍为 `18c5b89`（M7），M8/M9/M10 择机一起发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）、M13 双因素认证（TOTP）、M14 前端 UI/UX 与 iOS 适配
 - 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M12 地图加载/EXIF 自动定位/手动降级待浏览器实测
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 152 passed）、`npx tsc --noEmit`、`node --check static/*.js`
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 158 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
 
