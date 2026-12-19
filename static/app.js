@@ -15,6 +15,10 @@ let currentPhotos = [];
 let places = [];
 let activePlace = null;
 let lightboxPhoto = null;
+let lightboxPhotos = [];
+let lightboxIndex = -1;
+let lightboxReturnFocus = null;
+let lightboxTouchStart = null;
 let mapsConfigPromise = null;
 let mapsLoadPromise = null;
 const selectedIds = new Set();
@@ -71,6 +75,7 @@ function showLogin() {
   clearPoll();
   closeLightbox();
   closeLocationModal();
+  document.body.classList.remove("has-selection-bar");
   mapsConfigPromise = null;
   selectedIds.clear();
   currentPhotos = [];
@@ -166,6 +171,15 @@ function placeKey(place) {
 
 function isActivePlace(place) {
   return activePlace !== null && placeKey(activePlace) === placeKey(place);
+}
+
+function formatPhotoDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}.${String(
+    date.getDate(),
+  ).padStart(2, "0")}`;
 }
 
 function formatPlaceDates(place) {
@@ -293,7 +307,7 @@ function renderPhotos(photos) {
   const grid = $("photo-grid");
   grid.innerHTML = "";
   if (photos.length === 0) {
-    grid.innerHTML = '<p class="empty">还没有照片，上传第一张吧 💕</p>';
+    grid.innerHTML = '<p class="empty">还没有照片，记录第一段旅行回忆吧 💕</p>';
     return;
   }
   for (const photo of photos) {
@@ -303,59 +317,89 @@ function renderPhotos(photos) {
     const actions = document.createElement("div");
     actions.className = "card-actions";
     actions.addEventListener("click", (event) => event.stopPropagation());
+    const selectHit = document.createElement("label");
+    selectHit.className = "photo-select-hit";
+    selectHit.title = "选择照片";
     const select = document.createElement("input");
     select.type = "checkbox";
     select.className = "photo-select";
+    select.setAttribute("aria-label", `选择 ${photo.filename}`);
     select.checked = selectedIds.has(photo.id);
     select.addEventListener("change", () => {
       if (select.checked) selectedIds.add(photo.id);
       else selectedIds.delete(photo.id);
       updateSelectionBar();
     });
+    selectHit.appendChild(select);
     const deleteButton = document.createElement("button");
     deleteButton.className = "delete-single";
     deleteButton.textContent = "删除";
+    deleteButton.setAttribute("aria-label", `删除 ${photo.filename}`);
     deleteButton.addEventListener("click", () => deletePhoto(photo));
     const editButton = document.createElement("button");
     editButton.className = "edit-single";
-    editButton.textContent = "编辑地点";
+    editButton.textContent = "改地点";
+    editButton.setAttribute("aria-label", `编辑 ${photo.filename} 的地点`);
     editButton.addEventListener("click", () => openLocationEditor([photo]));
     const cardButtons = document.createElement("div");
     cardButtons.className = "card-buttons";
     cardButtons.append(editButton, deleteButton);
-    actions.append(select, cardButtons);
+    actions.append(selectHit, cardButtons);
     card.appendChild(actions);
 
     const status = photo.processing_status;
+    let media = null;
     if (status === "pending" || status === "processing") {
-      const placeholder = document.createElement("div");
-      placeholder.className = "photo-placeholder";
-      placeholder.textContent = "图片转换中…";
-      card.appendChild(placeholder);
+      media = createPlaceholder("图片转换中…");
     } else if (status === "failed") {
-      const placeholder = document.createElement("div");
-      placeholder.className = "photo-placeholder failed";
-      placeholder.textContent = "转换失败";
-      card.appendChild(placeholder);
+      media = createPlaceholder("转换失败");
+      media.classList.add("failed");
     } else if (photo.thumb_url) {
       const img = document.createElement("img");
       img.src = photo.thumb_url;
-      img.alt = photo.caption || photo.filename;
+      img.alt = photo.caption || photo.location || photo.filename;
       img.loading = "lazy";
       img.addEventListener("error", () => {
         img.replaceWith(createPlaceholder("预览加载失败"));
       });
       if (photo.display_url) {
-        card.classList.add("clickable");
-        card.addEventListener("click", () => openLightbox(photo));
+        const openButton = document.createElement("button");
+        openButton.type = "button";
+        openButton.className = "photo-open";
+        openButton.setAttribute(
+          "aria-label",
+          `查看 ${photo.location || photo.caption || photo.filename}`,
+        );
+        openButton.appendChild(img);
+        openButton.addEventListener("click", () => openLightbox(photo));
+        media = openButton;
+      } else {
+        media = img;
       }
-      card.appendChild(img);
     } else {
-      card.appendChild(createPlaceholder("暂无 WebP 预览"));
+      media = createPlaceholder("暂无 WebP 预览");
     }
+    if (media) card.appendChild(media);
 
     const caption = document.createElement("figcaption");
-    caption.textContent = [photo.location, photo.caption].filter(Boolean).join(" · ");
+    caption.className = "photo-caption";
+    const title = document.createElement("span");
+    title.className = "photo-title";
+    title.textContent = photo.location || photo.caption || photo.filename;
+    caption.appendChild(title);
+    if (photo.location && photo.caption) {
+      const note = document.createElement("span");
+      note.className = "photo-note";
+      note.textContent = photo.caption;
+      caption.appendChild(note);
+    }
+    const date = formatPhotoDate(photo.taken_at);
+    if (date) {
+      const meta = document.createElement("span");
+      meta.className = "photo-meta";
+      meta.textContent = date;
+      caption.appendChild(meta);
+    }
     card.appendChild(caption);
     grid.appendChild(card);
   }
@@ -370,25 +414,79 @@ function createPlaceholder(text) {
 
 function openLightbox(photo) {
   if (!photo.display_url) return;
+  lightboxPhotos = currentPhotos.filter((item) => item.display_url);
+  lightboxIndex = lightboxPhotos.findIndex((item) => item.id === photo.id);
+  if (lightboxIndex < 0) {
+    lightboxPhotos = [photo];
+    lightboxIndex = 0;
+  }
+  lightboxReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  renderLightboxPhoto();
+  $("lightbox").classList.remove("hidden");
+  document.body.classList.add("lightbox-open");
+  $("lightbox-close").focus();
+}
+
+function renderLightboxPhoto() {
+  const photo = lightboxPhotos[lightboxIndex];
+  if (!photo) return;
   lightboxPhoto = photo;
   const image = $("lightbox-image");
-  image.src = photo.display_url;
-  image.alt = photo.caption || photo.filename;
-  $("lightbox-caption").textContent = [photo.filename, photo.location, photo.caption]
-    .filter(Boolean)
-    .join(" · ");
-  $("lightbox").classList.remove("hidden");
+  image.src = photo.display_url || "";
+  image.alt = photo.caption || photo.location || photo.filename;
+  $("lightbox-title").textContent = photo.location || photo.caption || photo.filename;
+  const details = [];
+  const date = formatPhotoDate(photo.taken_at);
+  if (date) details.push(date);
+  if (photo.location && photo.caption) details.push(photo.caption);
+  if (!details.length) details.push(photo.filename);
+  $("lightbox-caption").textContent = details.join(" · ");
+  const multiple = lightboxPhotos.length > 1;
+  $("lightbox-counter").textContent = multiple ? `${lightboxIndex + 1} / ${lightboxPhotos.length}` : "";
+  $("lightbox-prev").classList.toggle("hidden", !multiple);
+  $("lightbox-next").classList.toggle("hidden", !multiple);
+}
+
+function stepLightbox(delta) {
+  if (lightboxPhotos.length < 2) return;
+  lightboxIndex = (lightboxIndex + delta + lightboxPhotos.length) % lightboxPhotos.length;
+  renderLightboxPhoto();
 }
 
 function closeLightbox() {
   lightboxPhoto = null;
+  lightboxPhotos = [];
+  lightboxIndex = -1;
+  lightboxTouchStart = null;
   $("lightbox").classList.add("hidden");
+  document.body.classList.remove("lightbox-open");
   $("lightbox-image").src = "";
+  const focusTarget = lightboxReturnFocus;
+  lightboxReturnFocus = null;
+  if (focusTarget && focusTarget.isConnected) focusTarget.focus();
+}
+
+function trapLightboxFocus(event) {
+  const buttons = Array.from($("lightbox").querySelectorAll("button")).filter(
+    (button) => !button.classList.contains("hidden") && !button.disabled,
+  );
+  if (!buttons.length) return;
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function updateSelectionBar() {
   const bar = $("selection-bar");
-  bar.classList.toggle("hidden", currentPhotos.length === 0);
+  const visible = currentPhotos.length > 0;
+  bar.classList.toggle("hidden", !visible);
+  document.body.classList.toggle("has-selection-bar", visible);
   const count = selectedIds.size;
   $("selected-count").textContent = `已选 ${count} 张`;
   $("edit-location-selected").disabled = count === 0;
@@ -1074,11 +1172,45 @@ $("edit-location-selected").addEventListener("click", () => {
 $("delete-selected").addEventListener("click", deleteSelected);
 $("download-selected").addEventListener("click", downloadSelected);
 $("lightbox-close").addEventListener("click", closeLightbox);
+$("lightbox-prev").addEventListener("click", (event) => {
+  event.stopPropagation();
+  stepLightbox(-1);
+});
+$("lightbox-next").addEventListener("click", (event) => {
+  event.stopPropagation();
+  stepLightbox(1);
+});
 $("lightbox-edit-location").addEventListener("click", () => {
   if (lightboxPhoto) openLocationEditor([lightboxPhoto]);
 });
 $("lightbox").addEventListener("click", (event) => {
   if (event.target === $("lightbox")) closeLightbox();
+});
+$("lightbox").addEventListener(
+  "touchstart",
+  (event) => {
+    if (event.touches.length !== 1) {
+      lightboxTouchStart = null;
+      return;
+    }
+    lightboxTouchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  },
+  { passive: true },
+);
+$("lightbox").addEventListener(
+  "touchend",
+  (event) => {
+    if (!lightboxTouchStart || event.changedTouches.length !== 1) return;
+    const deltaX = event.changedTouches[0].clientX - lightboxTouchStart.x;
+    const deltaY = event.changedTouches[0].clientY - lightboxTouchStart.y;
+    lightboxTouchStart = null;
+    if (Math.abs(deltaX) < 45 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    stepLightbox(deltaX < 0 ? 1 : -1);
+  },
+  { passive: true },
+);
+$("lightbox").addEventListener("touchcancel", () => {
+  lightboxTouchStart = null;
 });
 $("location-modal-close").addEventListener("click", closeLocationModal);
 $("location-cancel-btn").addEventListener("click", closeLocationModal);
@@ -1097,12 +1229,23 @@ $("location-modal").addEventListener("click", (event) => {
   if (event.target === $("location-modal")) closeLocationModal();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
-  if (!$("location-modal").classList.contains("hidden")) {
-    closeLocationModal();
+  const locationModalOpen = !$("location-modal").classList.contains("hidden");
+  const lightboxOpen = !$("lightbox").classList.contains("hidden");
+  if (event.key === "Escape") {
+    if (locationModalOpen) {
+      closeLocationModal();
+      return;
+    }
+    if (lightboxOpen) closeLightbox();
     return;
   }
-  closeLightbox();
+  if (!lightboxOpen || locationModalOpen) return;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    event.preventDefault();
+    stepLightbox(event.key === "ArrowLeft" ? -1 : 1);
+    return;
+  }
+  if (event.key === "Tab") trapLightboxFocus(event);
 });
 
 async function checkSession() {
