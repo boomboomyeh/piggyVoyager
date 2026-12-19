@@ -291,7 +291,7 @@ npx wrangler deploy --env test --dry-run
 1. 访问 https://piggyvoyager.app 与 https://test.piggyvoyager.app，返回 200
 2. 用对应环境 `AUTH_PASSWORD` 登录；配置了 TOTP 时输入验证器当前 6 位验证码
 3. 上传：点击「上传照片」打开上传面板，确认格式说明、已选照片摘要、标签/备注与 GPS 提示正常；上传中按钮禁用并显示批次进度，完成后 toast 提示且列表/足迹刷新；iPhone 上确认可从相册选择 HEIC/HEIF 照片（`accept` 包含 `image/heic`、`image/heif`）
-4. 浏览：首页「我们的旅行足迹」地点的「卡片 / 足迹总览」切换正常；总览展示地点/照片/时间跨度/未标记统计、地图照片图钉与全部足迹列表，选中足迹后明信片详情会缓慢回放该地照片并同步高亮；「查看这 N 张照片」能切回卡片并筛选照片流；地图不可用时显示列表兜底。照片卡片默认只显示缩略图、地点、日期与备注，不显示勾选框或下载格式；点击缩略图打开灯箱加载浏览图 WebP，桌面方向键/手机左右滑动可切换照片，关闭后焦点回到原缩略图
+4. 浏览：默认进入「足迹总览」（切换顺序为 `足迹总览 | 卡片`），展示地点/照片/时间跨度/未标记统计、明信片照片图钉与全部足迹列表；缩放地图时相近地点会聚合/拆分（聚合数字为地点数量），图钉尺寸随比例尺变化，点击聚合可放大拆分；选中足迹后明信片详情缓慢回放并同步高亮，「查看这 N 张照片」能切回卡片并筛选照片流；地图不可用时显示列表兜底。照片卡片默认只显示缩略图、地点、日期与备注，不显示勾选框或下载格式；点击缩略图打开灯箱加载浏览图 WebP，桌面方向键/手机左右滑动可切换照片，关闭后焦点回到原缩略图
 5. 整理模式：点击「整理照片」后才显示勾选框、卡片「改地点/删除」与选择栏（手机端固定底部并避开安全区）；退出整理模式后清空选择并恢复干净照片流
 6. 下载：在整理模式勾选照片 →「下载所选」打开下载弹窗，确认主页面没有常驻格式选择；弹窗内可多选原图 / WebP 浏览图 / 标准 JPEG 并显示用途与回退说明，下载时显示进度且禁止关闭，完成后 toast 提示并生成 ZIP；检查 ZIP 内容、文件名去重与缺失版本回退原图；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
 7. 登录测试环境：输入口令后应出现 6 位验证码输入框；输入验证器当前验证码后进入相册；错误验证码提示失败，重复使用同一时间片应被拒绝
@@ -302,7 +302,7 @@ npx wrangler deploy --env test --dry-run
 12. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
 13. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
 14. 等待会话过期或检查 Cookie `Max-Age` 为 604800（默认 7 天）
-15. PWA（iPhone Safari）：访问 `/manifest.webmanifest`（应返回 `application/manifest+json`）与 `/icons/icon-192.png`、`/icons/icon-512.png`、`/icons/apple-touch-icon.png`；在 Safari「分享 → 添加到主屏幕」，确认主屏幕图标与名称正确、从主屏幕启动后为 standalone 窗口（无 Safari 地址栏）、顶部/底部安全区无遮挡、主题色正常；若图标未更新，删除旧桌面图标后重新添加
+15. PWA（iPhone Safari）：访问 `/manifest.webmanifest`（应返回 `application/manifest+json`）、`/icons/icon-192.png`、`/icons/icon-512.png`、`/icons/apple-touch-icon.png` 与 `/fonts/ZCOOLKuaiLe-Regular.ttf`（确认 Worker 放行 `/fonts/` 且返回 200）；在 Safari「分享 → 添加到主屏幕」，确认主屏幕图标与名称正确、从主屏幕启动后为 standalone 窗口（无 Safari 地址栏）、顶部/底部安全区无遮挡、主题色正常；若图标未更新，删除旧桌面图标后重新添加
 
 > Windows 本机 curl 若出现 `CRYPT_E_REVOCATION_OFFLINE`，可加 `--ssl-no-revoke` 跳过本机 CRL 检查；浏览器不受影响。
 

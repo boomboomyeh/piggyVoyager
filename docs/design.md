@@ -34,12 +34,15 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 照片区默认只展示缩略图与地点/日期/备注层级；点击「整理照片」进入整理模式后才显示勾选与批量操作
 - 下载格式仅在下载弹窗中选择；上传面板展示已选摘要、批次进度与错误反馈，支持 HEIC/HEIF MIME
 - 手机端地点弹窗为底部抽屉 + 固定操作栏，适配 iOS Safe Area；全局 toast 反馈上传/删除/下载/地点保存结果
-- 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest` 与 `/icons/`
+- 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest`、`/icons/` 与 `/fonts/`
 
-**M15 足迹总览**：
+**M15 / M16 足迹总览与清新视觉**：
 - 地点仍按规范化后的地点文本精确聚合（非文本相似度、非坐标聚类）；坐标用于组内平均定位
-- 「我们的旅行足迹」支持 `卡片 / 足迹总览` 切换：统计（地点 / 照片 / 时间跨度 / 未标记照片）+ 浅色 Google Maps 照片图钉 + 全部足迹列表兜底
+- 「我们的旅行足迹」切换顺序为 `足迹总览 | 卡片`，默认进入足迹总览：统计（地点 / 照片 / 时间跨度 / 未标记照片）+ Google Maps 手账浅色地图 + 全部足迹列表兜底
+- 地图按缩放级别和屏幕像素距离聚合地点（聚合数字为地点数量），放大自动拆分；点击聚合放大于该组；图钉尺寸随缩放级别分档变化（手机端略小）
+- 地图图钉为明信片/拍立得样式（白边相纸、叠放层次、胶带、珊瑚数量角标、选中上浮/天蓝描边）；聚合标记为叠放圆照片 + 数量 +「N 个足迹」
 - 选中足迹展示明信片式详情：该地点照片约每 3 秒缓慢回放（hover/focus/减少动态效果时暂停），显示地点、日期、数量与照片备注；「查看这 N 张照片」切回卡片视图并筛选照片流
+- 视觉：清新卡通风配色（雾青文字、奶油蓝主色、草地绿/奶油黄/腮红粉浅底、蜜桃珊瑚强调）；中文用自托管站酷快乐体，数字/日期/英文用 Nunito；字体与 OFL 许可位于 `static/fonts/`，Worker 放行 `/fonts/`
 - 无新增后端接口：复用 `GET /api/places` 与 `GET /api/photos?location=...`；地图 Key 未配置或加载失败时降级为统计 + 足迹列表 + 详情
 
 **暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
@@ -177,7 +180,7 @@ piggyVoyager/
 │       ├── r2_metadata_repository.py    # MetadataRepositoryProtocol 实现
 │       ├── cookie_auth.py               # AuthProtocol 实现
 │       └── pillow_image_converter.py    # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
-├── static/                              # index.html / app.js / zip.js / style.css / manifest.webmanifest / icons/
+├── static/                              # index.html / app.js / zip.js / style.css / manifest.webmanifest / icons/ / fonts/
 ├── tests/                               # 单元测试
 ├── docs/
 │   ├── design.md                        # 本文档

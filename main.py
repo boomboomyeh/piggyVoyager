@@ -1,4 +1,5 @@
 import logging
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from app.bootstrap import bootstrap
 from app.config import Settings
 
 _STATIC_DIR = Path(__file__).parent / "static"
+mimetypes.add_type("font/ttf", ".ttf")
 
 logging.basicConfig(
     level=logging.INFO,
