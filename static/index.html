@@ -50,10 +50,70 @@
           <h2>我们的旅行足迹</h2>
           <p class="places-subtitle">从一起走过的城市和目的地开始，重温旅途。</p>
         </div>
-        <button id="show-all-photos" class="ghost-btn hidden">查看全部足迹</button>
+        <div class="places-heading-actions">
+          <button id="show-all-photos" class="ghost-btn hidden" type="button">查看全部足迹</button>
+          <div id="places-view-switch" class="view-switch hidden" role="group" aria-label="旅行足迹视图">
+            <button id="places-view-cards" class="active" type="button" aria-pressed="true">卡片</button>
+            <button id="places-view-overview" type="button" aria-pressed="false">足迹总览</button>
+          </div>
+        </div>
       </div>
       <div id="places-grid" class="places-grid"></div>
       <p id="places-empty" class="hint hidden">还没有带地点的照片，上传后会自动记录足迹。</p>
+      <div id="places-overview" class="places-overview hidden">
+        <div class="overview-stats" aria-label="足迹统计">
+          <div class="overview-stat">
+            <strong id="overview-stat-places">0</strong>
+            <span>个地点</span>
+          </div>
+          <div class="overview-stat">
+            <strong id="overview-stat-photos">0</strong>
+            <span>张照片</span>
+          </div>
+          <div class="overview-stat">
+            <strong id="overview-stat-range">—</strong>
+            <span>时间跨度</span>
+          </div>
+          <div class="overview-stat">
+            <strong id="overview-stat-unplaced">0</strong>
+            <span>张未标记</span>
+          </div>
+        </div>
+        <div class="overview-layout">
+          <div class="overview-map-panel">
+            <div id="places-map-wrap" class="map-wrap overview-map-wrap">
+              <div id="places-map"></div>
+              <p id="places-map-status" class="map-status">地图加载中…</p>
+            </div>
+            <div id="overview-list-block" class="overview-list-block hidden">
+              <p id="overview-list-title" class="overview-list-title"></p>
+              <div id="overview-location-list" class="overview-location-list"></div>
+            </div>
+          </div>
+          <aside id="overview-detail" class="overview-detail">
+            <div id="overview-detail-empty" class="overview-detail-empty">
+              <p id="overview-empty-title" class="overview-empty-title">选择一个足迹</p>
+              <p id="overview-empty-hint" class="hint">点地图上的照片图钉，看看那段旅行。</p>
+            </div>
+            <div id="overview-detail-content" class="overview-detail-content hidden">
+              <div id="overview-slide-frame" class="overview-slide-frame">
+                <img id="overview-slide-image" alt="">
+                <div id="overview-slide-placeholder" class="overview-slide-placeholder hidden">暂无预览</div>
+                <button id="overview-slide-prev" class="overview-slide-nav overview-slide-prev" type="button" aria-label="上一张">‹</button>
+                <button id="overview-slide-next" class="overview-slide-nav overview-slide-next" type="button" aria-label="下一张">›</button>
+                <div id="overview-slide-dots" class="overview-slide-dots" role="group" aria-label="照片切换"></div>
+              </div>
+              <div class="overview-detail-copy">
+                <p id="overview-detail-date" class="overview-detail-date"></p>
+                <h3 id="overview-detail-title"></h3>
+                <p id="overview-detail-count" class="overview-detail-count"></p>
+                <p id="overview-detail-note" class="overview-detail-note"></p>
+              </div>
+              <button id="overview-view-photos" class="overview-view-btn" type="button">查看这组照片</button>
+            </div>
+          </aside>
+        </div>
+      </div>
     </section>
 
     <section class="photos-section">
