@@ -12,6 +12,7 @@ from app.domain.image_format import (
     ImageTooLargeError,
     UnsupportedImageFormatError,
 )
+from app.domain.photo import Photo
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
 from app.service.photo_service import PhotoService, UploadConfirmationError
@@ -137,6 +138,49 @@ def test_upload_rolls_back_album_and_deletes_object_when_index_save_fails() -> N
     assert album.all() == []
     assert client.objects == {}
     assert len(client.deleted) == 1
+
+
+def test_update_locations_dedupes_ids_and_reports_missing() -> None:
+    service, _ = _service()
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+
+    updated, missing = asyncio.run(
+        service.update_locations(
+            [photo.id, photo.id, _MISSING_ID],
+            location="Tokyo",
+            geo=None,
+            source="map",
+        )
+    )
+
+    assert [item.id for item in updated] == [photo.id]
+    assert missing == [_MISSING_ID]
+    assert service.get(photo.id).location == "Tokyo"
+    assert service.get(photo.id).location_source == "map"
+
+
+def test_update_locations_rolls_back_when_index_save_fails() -> None:
+    client = FakeR2Client()
+    photo = Photo(id=uuid4(), r2_key="photos/2024/08/a.jpg", filename="a.jpg")
+    album = Album([photo])
+    service = PhotoService(
+        album,
+        R2PhotoStorage(client),
+        _FailingRepository(),  # type: ignore[arg-type]
+        asyncio.Lock(),
+        make_settings(),
+    )
+
+    with pytest.raises(RuntimeError, match="index write failed"):
+        asyncio.run(
+            service.update_locations(
+                [photo.id],
+                location="Tokyo",
+                geo=None,
+                source="manual",
+            )
+        )
+    assert album.get(photo.id) == photo
 
 
 def test_delete_photos_removes_all_variants_and_index() -> None:

@@ -234,7 +234,7 @@ class MySQLOrderRepository(OrderRepository):  # 低层模块实现抽象
 
 依赖倒置原则在本项目中的落地方式是：**Service 消费 Protocol → Composition Root（`app/bootstrap.py`）注入实现 → Infrastructure 以结构子类型实现 Protocol**。
 
-- `app/service/protocols/` 只描述应用服务需要基础设施提供什么能力（`PhotoStorageProtocol`、`MetadataRepositoryProtocol`、`AuthProtocol`），只由 Service 消费
+- `app/service/protocols/` 只描述应用服务需要基础设施提供什么能力（`PhotoStorageProtocol`、`MetadataRepositoryProtocol`、`AuthProtocol`、`ImageConverterProtocol`、`ExifExtractorProtocol`、`GeocoderProtocol`），只由 Service 消费
 - API 直接依赖应用服务，并可只读引用领域层值对象/模型；Domain 只包含纯业务模型与规则；API 与 Domain 都不导入 `service/protocols`
 - Infrastructure 通过方法签名结构上满足 Protocol，不显式继承
 
@@ -250,25 +250,32 @@ piggyVoyager/
 │   │   ├── deps.py              # 从 app.state 取服务 + 会话认证依赖
 │   │   ├── errors.py            # 错误响应封装
 │   │   ├── routes_auth.py       # /api/login /api/logout /api/session
-│   │   └── routes_photo.py      # /api/photos 列表/搜索/上传/批量/删除/下载/取图
+│   │   ├── routes_config.py     # /api/config 运行时浏览器配置
+│   │   ├── routes_geo.py        # /api/geo/search /api/geo/reverse 地理编码代理
+│   │   └── routes_photo.py      # /api/photos 列表/搜索/上传/批量/删除/下载/取图/地点编辑
 │   ├── service/                 # 应用层：用例编排 + 能力协议
 │   │   ├── __init__.py          # 仅包标识，不装配对象
-│   │   ├── photo_service.py     # PhotoService：上传/presign/confirm/校验/元数据/取图/删除/下载链接/展示 URL
+│   │   ├── photo_service.py     # PhotoService：上传/presign/confirm/校验/元数据/取图/删除/下载链接/地点编辑/展示 URL
 │   │   ├── photo_archive.py     # 批量下载条目规划与流式 ZIP 打包
-│   │   ├── conversion_service.py # 异步图片转换队列 / worker / 启动恢复
+│   │   ├── conversion_service.py # 异步图片转换队列 / worker / EXIF 坐标提取与地点回填 / 启动恢复
+│   │   ├── geo_service.py       # GeoService：搜索/逆地理编码用例
 │   │   ├── album_service.py     # AlbumService：列表/搜索
 │   │   ├── auth_service.py      # AuthService：登录/会话校验
 │   │   └── protocols/           # 只被 Service 消费的基础设施能力契约
 │   │       ├── photo_storage.py      # PhotoStorageProtocol
 │   │       ├── metadata_repository.py # MetadataRepositoryProtocol
 │   │       ├── image_converter.py    # ImageConverterProtocol（格式转换）
+│   │       ├── exif_extractor.py     # ExifExtractorProtocol（EXIF GPS 提取）
+│   │       ├── geocoder.py           # GeocoderProtocol（搜索/逆地理编码）
 │   │       └── auth.py               # AuthProtocol
-│   ├── domain/                  # 领域层：Photo、Album、SearchQuery、AwareDatetime、ImageFormat
+│   ├── domain/                  # 领域层：Photo、Album、SearchQuery、GeoPoint、AwareDatetime、ImageFormat
 │   └── infrastructure/          # 基础设施层：以结构子类型实现 service/protocols
 │       ├── r2_client.py         # R2 S3 客户端（get / get_stream / put / delete）
 │       ├── r2_photo_storage.py  # PhotoStorageProtocol 实现
 │       ├── r2_metadata_repository.py # MetadataRepositoryProtocol 实现
 │       ├── pillow_image_converter.py # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
+│       ├── pillow_exif_extractor.py  # ExifExtractorProtocol 实现
+│       ├── google_geocoder.py   # GeocoderProtocol 实现（Google Geocoding API）
 │       └── cookie_auth.py       # AuthProtocol 实现
 ├── static/                      # 静态前端（index.html / app.js / zip.js / style.css）
 ├── src/index.ts                 # Cloudflare Worker 入口：转发请求到 Container

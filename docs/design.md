@@ -312,7 +312,7 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `taken_at` 升序返回，每项附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
+| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `taken_at` 升序返回，每项包含 `geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
 | GET | `/api/photos/{id}` | 是 | 单条元数据（含 `thumb_url`/`display_url`）；不存在返回 404 |
 | GET | `/api/photos/{id}/content` | 是 | 兼容取图：二进制流式返回并透传 `Content-Type`；`variant=original`（默认）\| `thumb` \| `webp` \| `jpeg`；对应版本不存在返回 404 |
 | POST | `/api/photos/presign` | 是 | 直传准备：JSON `{"files": [{"index", "filename", "size"}, ...]}`；校验扩展名/大小，返回 `{"data": {"items": [{"index", "filename", "photo_id", "key", "upload_url", "headers", "expires_in"}], "errors": [{"index", "filename", "code", "message"}]}}`；`upload_url` 为绑定 `Content-Type` 的 presigned PUT URL |
@@ -323,6 +323,8 @@ piggyVoyager/
 | POST | `/api/photos/batch-delete` | 是 | 批量删除，JSON `{"ids": ["uuid", ...]}`；返回 `{"data": {"deleted": ["uuid", ...], "missing": ["uuid", ...]}}` |
 | POST | `/api/photos/download-links` | 是 | 直连下载链接：JSON `{"ids": ["uuid", ...], "formats": ["original" \| "webp" \| "jpeg"]}`（默认 `["original"]`，可多选）；每张照片按所选格式生成条目，同图同 key 去重，非 CR2 的 `jpeg` 或缺失的 `webp` 回退原图；返回 `{"data": {"files": [{"filename", "url"}]}}`（presigned GET URL）；无有效照片返回 404 |
 | POST | `/api/photos/download` | 是 | 兼容保留的后端流式 ZIP 接口：JSON `{"ids": [...], "format": "original" \| "webp" \| "jpeg"}`，返回 `application/zip` |
+| PATCH | `/api/photos/{id}` | 是 | 全量更新单张地点：JSON `{"location": str \| null, "geo": {"latitude", "longitude"} \| null, "source": "map" \| "manual" \| null}`；`location` 与 `geo` 均为空时清空地点/坐标/来源，否则必须指定 `source`；返回更新后的 Photo（含 URL）；不存在返回 404 |
+| PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
 
 ### 9.3 响应与错误格式
 
@@ -331,6 +333,14 @@ piggyVoyager/
   - 状态码映射：401 → `unauthorized`，404 → `not_found`，405 → `method_not_allowed`，413 → `payload_too_large`，422 → `validation_error`，其他 HTTPException → `error`
   - 未捕获异常统一返回 500：`{"error": {"code": "internal_error", "message": "服务器内部错误"}}`（堆栈只记录在服务端日志）
 - 统一错误处理器覆盖 FastAPI/Starlette `HTTPException`（含未知路由 404、方法不允许 405）、请求校验错误与兜底 500
+
+### 9.4 配置与地理
+
+| 方法 | 路径 | 需认证 | 说明 |
+|------|------|--------|------|
+| GET | `/api/config` | 是 | 返回浏览器运行时配置：`{"data": {"google_maps_api_key": str \| null}}` |
+| POST | `/api/geo/search` | 是 | 地址搜索：JSON `{"query": str}`（去除首尾空格后 1–200 字符）；返回 `{"data": {"candidates": [{"location", "geo": {"latitude", "longitude"}}]}}`，最多 5 条；上游失败降级为空列表 |
+| POST | `/api/geo/reverse` | 是 | 逆地理编码：JSON `{"latitude", "longitude"}`；返回 `{"data": {"location": str \| null}}`（`language=zh-CN`）；上游失败降级为 `null` |
 
 ---
 
@@ -357,9 +367,12 @@ piggyVoyager/
 | `webp_quality` | —（使用默认值） | `82` | 浏览图 WebP 编码质量 |
 | `jpeg_quality` | —（使用默认值） | `92` | CR2 标准 JPEG 编码质量 |
 | `presigned_url_expires_seconds` | —（使用默认值） | `3600` | R2 presigned URL 有效期（1 秒–7 天） |
+| `google_maps_api_key` | `GOOGLE_MAPS_API_KEY` | `None` | 浏览器 Google Maps Key，经 `GET /api/config` 下发；未配置时前端仅手动输入 |
+| `google_geocoding_api_key` | `GOOGLE_GEOCODING_API_KEY` | `None` | 服务端 Google Geocoding API Key；未配置时搜索/逆地理编码返回空结果 |
+| `google_geocoding_timeout_seconds` | `GOOGLE_GEOCODING_TIMEOUT_SECONDS` | `5.0` | Geocoding 请求超时（0–30 秒） |
 
-> 线上 Worker 当前通过 `src/index.ts` 转发 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`；
-> `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS` 在线上使用默认值，如需自定义需同时在 `src/index.ts` 的 `Env` 与 `envVars` 中转发。
+> 线上 Worker 当前通过 `src/index.ts` 转发 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`；
+> `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS` 在线上使用默认值，如需自定义需同时在 `src/index.ts` 的 `Env` 与 `envVars` 中转发。
 
 ---
 
@@ -379,6 +392,7 @@ piggyVoyager/
 | `Pillow` | 图像解码、缩放、WebP/JPEG 编码 |
 | `pillow-heif` | HEIC/HEIF 解码（注册 Pillow opener） |
 | `rawpy`（依赖 `numpy`） | 佳能 CR2 RAW 解码（LibRaw） |
+| `httpx` | 异步调用 Google Geocoding API |
 
 开发/测试依赖（`requirements-dev.txt`）：
 
@@ -391,7 +405,7 @@ piggyVoyager/
 
 ---
 
-## 12. 地理位置设计（M12，待实现）
+## 12. 地理位置设计（M12，已实现）
 
 ### 12.1 数据模型
 
@@ -405,7 +419,7 @@ piggyVoyager/
 
 **上传阶段（无感）**：
 
-1. 苹果手机照片（HEIC/JPEG）：上传后异步转换 worker 用 Pillow / pillow-heif 读取 EXIF GPS IFD，DMS 转十进制，写入 `geo` 并标记 `location_source="exif"`；有坐标且 `location` 为空时由后端 `GoogleGeocoder.reverse` 回填地点文本
+1. 苹果手机照片（HEIC/JPEG）：上传后异步转换 worker 用 Pillow / pillow-heif 读取 EXIF GPS IFD，DMS 转十进制；转换完成置 `ready` 时写入 `geo` 并标记 `location_source="exif"`，随后 best-effort 调用 `GoogleGeocoder.reverse` 回填地点文本（失败/超时不阻塞转换，已有地点或用户已手动编辑则不覆盖）
 2. 佳能相机照片（CR2，通常无 GPS）：上传过程不弹出地图或地点步骤，`geo` 保持 `None`，照片正常入库展示；CR2 不解析 EXIF GPS，后续用地图编辑补录
 3. 上传表单移除现有「地点」文本输入框（只保留文件/标签/备注），不提供地图选点/坐标输入；地点完全由 EXIF 自动填入或上传后地图编辑；EXIF 解析失败或没有 GPS 不影响上传与转换
 4. M12 不从 EXIF 自动填充 `taken_at`（拍摄时间后续单独评估）
@@ -418,17 +432,18 @@ piggyVoyager/
 
 ### 12.3 后端地理能力
 
-- 协议（`app/service/protocols/`）：`ExifExtractorProtocol.extract(content, image_format) -> ExtractedGeo | None`；`GeocoderProtocol.search(query) / reverse(geo)`
-- 基础设施：`PillowExifExtractor`（只依赖 Pillow/pillow-heif，仅 JPEG/HEIC/PNG/WebP 等，不解析 CR2）；`GoogleGeocoder`（`httpx` 调用 Google Geocoding API，逆地理编码 `language=zh-CN`，支持超时与失败降级，不阻塞入库/转换）
+- 协议（`app/service/protocols/`）：`ExifExtractorProtocol.extract(content, image_format) -> GeoPoint | None`；`GeocoderProtocol.search(query) / reverse(geo)`
+- 基础设施：`PillowExifExtractor`（只依赖 Pillow/pillow-heif，仅 JPEG/HEIC/PNG/WebP 等，不解析 CR2）；`GoogleGeocoder`（`httpx` 异步调用 Google Geocoding API，搜索最多返回 5 条候选，逆地理编码 `language=zh-CN`，默认超时 5 秒可配，失败/超时/未配置 Key 统一降级为空结果且不记录含 Key 的 URL）
+- 应用服务：`GeoService` 封装搜索/逆地理编码供 API 与转换管线消费；`ConversionService` 在转换完成后的地点回填为 best-effort，不覆盖已有地点
 - 配置：
   - `GOOGLE_MAPS_API_KEY`：浏览器地图 key（HTTP Referrer 限制 prod/test 域名），通过 `GET /api/config`（需登录）下发给前端
   - `GOOGLE_GEOCODING_API_KEY`：服务端 key（限制 Geocoding API），仅容器内使用
 - 地图组件加载失败或未配置 key 时降级：前端隐藏地图，保留地点文本输入与手动经纬度输入；逆地理编码失败只保留坐标不阻塞
 - API 扩展：
-  - `PATCH /api/photos/{id}`：编辑单张的 `location` / `geo`（`location_source` 随来源更新；清空地点/坐标）
-  - `PATCH /api/photos/batch-location`（或等价批量接口）：请求体 `{"ids": [...], "location": str | null, "geo": GeoPoint | null, "source": "map" | "manual"}`，批量更新选中照片地点/坐标
-  - `POST /api/geo/search`（地址→候选地点）、`POST /api/geo/reverse`（坐标→地点文本）经后端代理 Google Geocoding API
-  - `GET /api/photos`、`GET /api/photos/{id}` 返回 `geo`、`location`、`location_source`
+  - `PATCH /api/photos/{id}`：全量更新单张的 `location` / `geo` / `source`（`location` 与 `geo` 均为空时清空地点、坐标与 `location_source`；否则 `source` 必须为 `map` 或 `manual`，`location_source` 随来源更新）
+  - `PATCH /api/photos/batch-location`：请求体 `{"ids": [...], "location": str | null, "geo": GeoPoint | null, "source": "map" | "manual" | null}`，对选中照片统一覆盖并原子保存，返回 `updated` 与 `missing`；`ids` 去重，须非空
+  - `POST /api/geo/search`（地址→候选地点，最多 5 条）、`POST /api/geo/reverse`（坐标→地点文本）经后端代理 Google Geocoding API
+  - `GET /api/config` 返回浏览器地图 Key；`GET /api/photos`、`GET /api/photos/{id}` 返回 `geo`、`location`、`location_source`
   - 上传 `confirm` 保持无地理输入；已有的 `location` 字段为兼容保留，不作为本次地图编辑入口
 
 ---
