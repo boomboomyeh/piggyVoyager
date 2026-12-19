@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.api.deps import (
     get_album_service,
@@ -13,6 +13,7 @@ from app.api.deps import (
 )
 from app.config import Settings
 from app.domain.datetime_types import AwareDatetime
+from app.domain.geo import EditableLocationSource, GeoPoint
 from app.domain.image_format import (
     ImageFormat,
     ImageTooLargeError,
@@ -20,7 +21,11 @@ from app.domain.image_format import (
 )
 from app.domain.search_query import SearchQuery
 from app.service.album_service import AlbumService
-from app.service.photo_service import PhotoService, UploadConfirmationError
+from app.service.photo_service import (
+    InvalidLocationUpdateError,
+    PhotoService,
+    UploadConfirmationError,
+)
 
 router = APIRouter(prefix="/api/photos", dependencies=[Depends(get_current_session)])
 
@@ -48,6 +53,38 @@ async def list_photos(
     return {"data": await photos.present_photos(matched)}
 
 
+class LocationUpdateRequest(BaseModel):
+    location: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=200)] = None
+    geo: GeoPoint | None = None
+    source: EditableLocationSource | None = None
+
+
+class BatchLocationUpdateRequest(LocationUpdateRequest):
+    ids: list[UUID] = Field(min_length=1)
+
+
+@router.patch("/batch-location")
+async def update_photos_location_batch(
+    body: BatchLocationUpdateRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    try:
+        updated, missing = await photos.update_locations(
+            body.ids,
+            location=body.location,
+            geo=body.geo,
+            source=body.source,
+        )
+    except InvalidLocationUpdateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "data": {
+            "updated": [str(photo.id) for photo in updated],
+            "missing": [str(photo_id) for photo_id in missing],
+        }
+    }
+
+
 @router.get("/{photo_id}")
 async def get_photo(
     photo_id: UUID,
@@ -57,6 +94,26 @@ async def get_photo(
     if photo is None:
         raise HTTPException(status_code=404, detail="照片不存在")
     return {"data": await photos.present_photo(photo)}
+
+
+@router.patch("/{photo_id}")
+async def update_photo_location(
+    photo_id: UUID,
+    body: LocationUpdateRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    try:
+        updated, _ = await photos.update_locations(
+            [photo_id],
+            location=body.location,
+            geo=body.geo,
+            source=body.source,
+        )
+    except InvalidLocationUpdateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not updated:
+        raise HTTPException(status_code=404, detail="照片不存在")
+    return {"data": await photos.present_photo(updated[0])}
 
 
 @router.get("/{photo_id}/content")
