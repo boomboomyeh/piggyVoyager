@@ -12,9 +12,9 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`docs/m11-upload-robustness`（记录 M11 批量上传鲁棒性优化 issue 与计划）
+- 当前开发分支：`docs/feature-roadmap`（记录 M11 上传鲁棒性 issue 与 M12–M14 大功能规划）
 - 最近发布：M8 + M9 + M10 已合并 `develop`（`90e9d13`，PR #7）并部署测试环境；`main` 仍为 `18c5b89`（M7），M8/M9/M10 择机一起发布生产
-- 待规划里程碑：M11 批量上传弱网鲁棒性优化（GitHub Issue #8）
+- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）、M12 地图选点与地理信息自动填充、M13 双因素认证（TOTP）、M14 前端 UI/UX 与 iOS 适配
 - 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 110 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）
@@ -37,6 +37,9 @@
 | M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 经 PR #6 合并 `develop`（`342cc07`）并部署测试环境 |
 | M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 2026-12-18 经 PR #7 合并 `develop`（`90e9d13`）并部署测试环境，端到端验证通过 |
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
+| M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ⏳ 待设计 | 见「M12」章节，设计讨论确认后更新 |
+| M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用） | ⏳ 待规划 | 见「M13」章节 |
+| M14 | 前端风格、UI/UX 优化与 iOS 手机端适配 | ⏳ 待规划 | 见「M14」章节 |
 
 ---
 
@@ -162,6 +165,39 @@
 - **P0 调度与幂等**：改为单文件任务状态机（presigned → uploading → confirming → done/failed），前端并发 2–3；超时 + 指数退避重试（403 重新 presign）；后端 `confirm` 幂等；失败项保留重试；online/offline 暂停恢复；暂存前缀 + R2 Lifecycle 清理未确认对象
 - **P1 大文件分片续传**：CR2/大 HEIC 使用 R2 S3 Multipart Upload（分片 ≥5MiB），后端 create/part URL/complete/abort，前端 IndexedDB 保存 uploadId 与已成功分片 ETag，断点仅补传缺失分片
 - **P2 体验与测试**：单文件进度/暂停/重试 UI；弱网模拟测试；后端幂等 confirm 与 multipart UT
+
+---
+
+## M12 地图选点与地理信息自动填充（待设计）
+
+目标：为照片补充地理位置信息，并支持地图选点与自动填充。
+
+- **两类主要相片入口**：
+  1. **苹果手机照片**：上传的 HEIC/JPEG 通常自带 EXIF GPS，期望自动读取并填入照片地理坐标与地点文本（旧照片是否补提取待定）
+  2. **佳能相机照片**：通常通过电脑 web 上传，EXIF 可能无 GPS，需要在地图上选点（倾向 Google Maps，较通用）并逆地理编码自动填充地点文本
+- **候选数据模型**：`Photo` 增加地理坐标（如 `GeoPoint(latitude, longitude)`）与来源标记（`exif` / `map` / `manual`）；`location` 继续作为可读地点文本
+- **候选实现**：
+  - 后端在异步转换管线中使用 Pillow / pillow-heif 读取 JPEG/HEIC EXIF GPS（含 DMS 转换），失败/无 GPS 不阻塞照片入库
+  - 前端地图选点组件：Google Maps JS API 地图点击/拖拽 marker + 地点搜索，逆地理编码回填 `location` 文本；Web 上传确认接口携带坐标与地点
+  - 批量上传时地图选点作用于本批照片（与自带 EXIF GPS 的优先级需明确）
+  - 需考虑 Google Maps API Key 配置（前端 key 限制 HTTP Referrer；服务端逆地理编码 key）、计费配额及中国大陆网络可访问性/降级方案
+- **待确认**：地图 provider 与降级方案、逆地理编码前后端归属、EXIF/手动选点优先级、是否支持上传后编辑地点、是否顺带自动填充 `taken_at`
+
+## M13 双因素认证（TOTP Authenticator，待规划）
+
+- 目标：登录增加第二因素，提升私密相册安全性
+- 倾向 **TOTP Authenticator**（Google Authenticator / 1Password / iOS 密码内置等，RFC 6238），不依赖短信（出国可能收不到短信）
+- 候选方案：`pyotp` 或等价 TOTP 实现；Worker Secret 配置共享或双人独立 TOTP secret；登录流程改为 口令 + 6 位动态码；考虑防重放（记录已用时间片）与备用恢复码；前端登录页增加验证码输入与设置引导（二维码/手动密钥）
+- 具体需求、密钥管理与恢复机制待后续详细设计
+
+## M14 前端风格、UI/UX 优化与 iOS 适配（待规划）
+
+- 目标：统一温馨可爱的视觉风格，系统化优化信息架构与交互体验，并完善手机端尤其是 iOS Safari 适配
+- 范围候选：
+  - 设计语言与组件规范（配色、字体、间距、卡片/地图/灯箱/上传面板/弹窗/toast 等）
+  - 手机端响应式布局、触控目标、底部操作栏、懒加载与滚动性能
+  - iOS 适配：`viewport-fit=cover` / safe-area、`100dvh`、文件选择与 HEIC 上传、照片方向、Safari 兼容性、PWA/添加到主屏幕（可选）
+  - 上传进度/失败重试与地图选点等新组件的交互整合（与 M11/M12 联动）
 
 ---
 
