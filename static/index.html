@@ -29,20 +29,29 @@
     <header>
       <h1>🐷 PiggyVoyager</h1>
       <div class="search-bar">
-        <select id="format-filter">
-          <option value="">全部格式</option>
-          <option value="jpeg">JPEG</option>
-          <option value="png">PNG</option>
-          <option value="webp">WebP</option>
-          <option value="cr2">CR2</option>
-          <option value="heif">HEIF</option>
-        </select>
-        <input id="search-input" type="text" placeholder="搜索关键词...">
+        <input id="search-input" type="text" placeholder="搜索地点、城市、备注、标签...">
         <button id="search-btn">搜索</button>
       </div>
       <button id="upload-btn">上传照片</button>
       <button id="logout-btn">退出</button>
     </header>
+
+    <section id="places-section" class="places-section">
+      <div class="section-heading">
+        <div>
+          <h2>我们的旅行足迹</h2>
+          <p class="places-subtitle">从一起走过的城市和目的地开始，重温旅途。</p>
+        </div>
+        <button id="show-all-photos" class="ghost-btn hidden">查看全部足迹</button>
+      </div>
+      <div id="places-grid" class="places-grid"></div>
+      <p id="places-empty" class="hint hidden">还没有带地点的照片，上传后会自动记录足迹。</p>
+    </section>
+
+    <section class="photos-section">
+      <div class="section-heading">
+        <h2 id="photos-title">全部照片</h2>
+      </div>
 
     <div id="selection-bar" class="toolbar hidden">
       <label><input id="select-all" type="checkbox"> 全选本页</label>
@@ -73,6 +82,7 @@
       <span id="page-info">第 1 页</span>
       <button id="next-page">下一页</button>
     </nav>
+    </section>
   </div>
 
   <div id="lightbox" class="lightbox hidden">

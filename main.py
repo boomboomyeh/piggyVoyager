@@ -11,6 +11,7 @@ from app.api.routes_auth import router as auth_router
 from app.api.routes_config import router as config_router
 from app.api.routes_geo import router as geo_router
 from app.api.routes_photo import router as photo_router
+from app.api.routes_places import router as places_router
 from app.api.security import SecurityHeadersMiddleware
 from app.bootstrap import bootstrap
 from app.config import Settings
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(config_router)
     app.include_router(geo_router)
+    app.include_router(places_router)
     app.include_router(photo_router)
     app.mount("/", StaticFiles(directory=str(_STATIC_DIR), html=True), name="static")
     return app

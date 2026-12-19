@@ -131,6 +131,107 @@ header button,
   color: #fff;
 }
 
+.places-section {
+  padding: 20px 24px 0;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.section-heading h2 {
+  font-size: 18px;
+}
+
+.places-section .section-heading {
+  margin: 0 0 12px;
+}
+
+.places-subtitle {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.photos-section .section-heading {
+  margin: 20px 24px 0;
+}
+
+.ghost-btn {
+  padding: 8px 12px;
+  border: 1px solid #f0d9dd;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.places-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.place-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #f0d9dd;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+}
+
+.place-card.active {
+  border-color: var(--pink);
+  box-shadow: 0 0 0 2px rgba(247, 168, 196, 0.35);
+}
+
+.place-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  background: #fdf0f3;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.place-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.place-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.place-name {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.place-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 #upload-form {
   display: flex;
   flex-wrap: wrap;

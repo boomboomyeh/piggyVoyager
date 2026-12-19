@@ -12,6 +12,8 @@ let currentPage = 0;
 let hasNextPage = false;
 let pollTimer = null;
 let currentPhotos = [];
+let places = [];
+let activePlace = null;
 let lightboxPhoto = null;
 let mapsConfigPromise = null;
 let mapsLoadPromise = null;
@@ -72,6 +74,8 @@ function showLogin() {
   mapsConfigPromise = null;
   selectedIds.clear();
   currentPhotos = [];
+  places = [];
+  activePlace = null;
   showPasswordStep();
   $("login-view").classList.remove("hidden");
   $("app-view").classList.add("hidden");
@@ -95,7 +99,9 @@ function showTotpStep() {
 function showApp() {
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
+  activePlace = null;
   ensureRuntimeConfig();
+  loadPlaces();
   loadPhotos(0);
 }
 
@@ -149,15 +155,101 @@ async function logout() {
 }
 
 function search() {
+  activePlace = null;
+  renderPlaceSelection();
   loadPhotos(0);
+}
+
+function placeKey(place) {
+  return place.location === null ? "__unplaced__" : place.location;
+}
+
+function isActivePlace(place) {
+  return activePlace !== null && placeKey(activePlace) === placeKey(place);
+}
+
+function formatPlaceDates(place) {
+  const formatMonth = (iso) => {
+    const date = new Date(iso);
+    return `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const start = place.start_at ? formatMonth(place.start_at) : "";
+  const end = place.end_at ? formatMonth(place.end_at) : "";
+  if (start && end && start !== end) return `${start} – ${end}`;
+  return start || end;
+}
+
+function renderPlaceSelection() {
+  $("show-all-photos").classList.toggle("hidden", activePlace === null);
+  $("photos-title").textContent = activePlace
+    ? activePlace.location || "未标记地点"
+    : "全部照片";
+  renderPlaces();
+}
+
+function renderPlaces() {
+  const grid = $("places-grid");
+  grid.innerHTML = "";
+  const empty = places.length === 0;
+  grid.classList.toggle("hidden", empty);
+  $("places-empty").classList.toggle("hidden", !empty);
+  for (const place of places) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "place-card";
+    if (isActivePlace(place)) card.classList.add("active");
+
+    const cover = document.createElement("div");
+    cover.className = "place-cover";
+    if (place.cover_thumb_url) {
+      const img = document.createElement("img");
+      img.src = place.cover_thumb_url;
+      img.alt = place.location || "未标记地点";
+      img.loading = "lazy";
+      cover.appendChild(img);
+    } else {
+      cover.textContent = "暂无封面";
+    }
+
+    const info = document.createElement("div");
+    info.className = "place-info";
+    const name = document.createElement("span");
+    name.className = "place-name";
+    name.textContent = place.location || "未标记地点";
+    const meta = document.createElement("span");
+    meta.className = "place-meta";
+    const dates = formatPlaceDates(place);
+    meta.textContent = [place.photo_count + " 张", dates].filter(Boolean).join(" · ");
+    info.append(name, meta);
+    card.append(cover, info);
+    card.addEventListener("click", () => {
+      activePlace = isActivePlace(place) ? null : place;
+      $("search-input").value = "";
+      renderPlaceSelection();
+      loadPhotos(0);
+    });
+    grid.appendChild(card);
+  }
+}
+
+async function loadPlaces() {
+  try {
+    const data = await api("/api/places");
+    places = (data && data.places) || [];
+    renderPlaceSelection();
+  } catch (err) {
+    setAppError(err.message);
+  }
 }
 
 async function loadPhotos(page = 0, preserveSelection = false) {
   const keyword = $("search-input").value.trim();
-  const format = $("format-filter").value;
   const params = new URLSearchParams();
   if (keyword) params.set("keyword", keyword);
-  if (format) params.set("format", format);
+  if (activePlace) {
+    if (activePlace.location === null) params.set("unplaced", "true");
+    else params.set("location", activePlace.location);
+  }
   params.set("limit", String(PAGE_SIZE + 1));
   params.set("offset", String(page * PAGE_SIZE));
 
@@ -179,6 +271,7 @@ async function loadPhotos(page = 0, preserveSelection = false) {
     if (pagePhotos.some((photo) => ["pending", "processing"].includes(photo.processing_status))) {
       pollTimer = setTimeout(() => {
         pollTimer = null;
+        loadPlaces();
         loadPhotos(currentPage, true);
       }, 3000);
     }
@@ -321,7 +414,7 @@ function toggleSelectAll() {
 
 async function reloadAfterDelete() {
   const targetPage = currentPage > 0 && currentPhotos.length <= 1 ? currentPage - 1 : currentPage;
-  await loadPhotos(targetPage);
+  await Promise.all([loadPhotos(targetPage), loadPlaces()]);
 }
 
 async function deletePhoto(photo) {
@@ -800,7 +893,7 @@ async function saveLocationEditor() {
     }
     closeLightbox();
     closeLocationModal();
-    await loadPhotos(currentPage, true);
+    await Promise.all([loadPhotos(currentPage, true), loadPlaces()]);
   } catch (err) {
     $("location-modal-error").textContent = err.message;
     locationEditor.saving = false;
@@ -932,7 +1025,7 @@ async function upload() {
     if (errors.length) setAppError(errors.join("；"));
     if (uploadedCount > 0) {
       hideUploadForm();
-      await loadPhotos(0);
+      await Promise.all([loadPhotos(0), loadPlaces()]);
     }
   } catch (err) {
     setUploadStatus("");
@@ -962,7 +1055,12 @@ $("search-btn").addEventListener("click", search);
 $("search-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") search();
 });
-$("format-filter").addEventListener("change", search);
+$("show-all-photos").addEventListener("click", () => {
+  activePlace = null;
+  $("search-input").value = "";
+  renderPlaceSelection();
+  loadPhotos(0);
+});
 $("upload-btn").addEventListener("click", () => $("upload-form").classList.remove("hidden"));
 $("cancel-upload").addEventListener("click", hideUploadForm);
 $("submit-upload").addEventListener("click", upload);
