@@ -14,6 +14,7 @@ from app.service.album_service import AlbumService
 from app.service.auth_service import AuthService
 from app.service.conversion_service import ConversionService
 from app.service.geo_service import GeoService
+from app.service.login_rate_limiter import LoginRateLimiter
 from app.service.photo_service import PhotoService
 
 logger = logging.getLogger(__name__)
@@ -68,5 +69,9 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
     app_state.album_service = AlbumService(album)
     app_state.auth_service = AuthService(auth)
     app_state.geo_service = GeoService(geocoder)
+    app_state.login_rate_limiter = LoginRateLimiter(
+        settings.login_max_failed_attempts,
+        settings.login_failure_window_seconds,
+    )
     app_state.conversion_service = conversion_service
     conversion_service.recover_pending()
