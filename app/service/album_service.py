@@ -1,5 +1,6 @@
 from app.domain.album import Album
 from app.domain.photo import Photo
+from app.domain.place import PlaceSummary
 from app.domain.search_query import SearchQuery
 
 
@@ -21,3 +22,7 @@ class AlbumService:
     ) -> list[Photo]:
         """Return a page of photos matching the query."""
         return self._album.search(query)[offset : offset + limit]
+
+    def list_places(self) -> list[PlaceSummary]:
+        """Return location-grouped summaries for the travel footprint view."""
+        return self._album.place_summaries()

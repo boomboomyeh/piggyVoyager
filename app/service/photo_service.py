@@ -16,6 +16,7 @@ from app.domain.image_format import (
     validate_upload,
 )
 from app.domain.photo import Photo
+from app.domain.place import PlaceSummary
 from app.service.photo_archive import (
     ArchiveEntry,
     plan_archive_entries,
@@ -410,6 +411,23 @@ class PhotoService:
     async def present_photos(self, photos: list[Photo]) -> list[dict]:
         """Serialize multiple photos with presigned preview URLs."""
         return [await self.present_photo(photo) for photo in photos]
+
+    async def present_place_summaries(self, places: Sequence[PlaceSummary]) -> list[dict]:
+        """Serialize place summaries with a presigned cover thumbnail URL."""
+        expired = self._settings.presigned_url_expires_seconds
+        result: list[dict] = []
+        for place in places:
+            data = place.model_dump(mode="json", exclude={"cover"})
+            cover = place.cover
+            data["cover_photo_id"] = str(cover.id) if cover is not None else None
+            data["cover_thumb_url"] = None
+            if cover is not None and cover.thumb_key is not None:
+                data["cover_thumb_url"] = await self._storage.presign_get(
+                    cover.thumb_key,
+                    expired,
+                )
+            result.append(data)
+        return result
 
     def _existing_photos(self, photo_ids: list[UUID]) -> list[Photo]:
         return [

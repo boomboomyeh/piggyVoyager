@@ -36,6 +36,7 @@ async def list_photos(
     photos: Annotated[PhotoService, Depends(get_photo_service)],
     keyword: str | None = None,
     location: str | None = None,
+    unplaced: bool = False,
     start: AwareDatetime | None = None,
     end: AwareDatetime | None = None,
     format: ImageFormat | None = None,
@@ -45,6 +46,7 @@ async def list_photos(
     query = SearchQuery(
         keyword=keyword,
         location=location,
+        unplaced=unplaced,
         start=start,
         end=end,
         source_format=format,

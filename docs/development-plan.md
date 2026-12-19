@@ -17,7 +17,7 @@
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）、M14 前端 UI/UX 与 iOS 适配
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）
 - 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M12/M13 待用户浏览器端操作体验确认
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 172 passed）、`npx tsc --noEmit`、`node --check static/*.js`
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 177 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）、`pyotp==2.12.5`（TOTP）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
 
@@ -40,7 +40,7 @@
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
 | M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，待合并 `develop` 部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | ✅ 已完成 | 13.1–13.3 已完成，已合并 `develop` 并部署测试环境验证；见「M13」章节 |
-| M14 | 前端风格、UI/UX 优化与 iOS 手机端适配 | ⏳ 待规划 | 见「M14」章节 |
+| M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | 🔄 开发中 | 方案已按产品叙事与 frontend-design review 更新，14.1 已完成；见「M14」章节 |
 
 ---
 
@@ -214,14 +214,26 @@
 | 13.2 | TOTP 后端：`pyotp`、`TOTP_SECRET` 配置、两步登录接口、防重放、前端第二步输入 | ✅ 已完成 |
 | 13.3 | 部署与验证：Worker Secret 配置、测试环境部署与日志/安全头验证、文档同步 | ✅ 已完成（`TOTP_SECRET` 已配置，测试环境验证通过） |
 
-## M14 前端风格、UI/UX 优化与 iOS 适配（待规划）
+## M14 前端风格、UI/UX 优化、iOS 适配与 PWA（开发中）
 
-- 目标：统一温馨可爱的视觉风格，系统化优化信息架构与交互体验，并完善手机端尤其是 iOS Safari 适配
-- 范围候选：
-  - 设计语言与组件规范（配色、字体、间距、卡片/地图/灯箱/上传面板/弹窗/toast 等）
-  - 手机端响应式布局、触控目标、底部操作栏、懒加载与滚动性能
-  - iOS 适配：`viewport-fit=cover` / safe-area、`100dvh`、文件选择与 HEIC 上传、照片方向、Safari 兼容性、PWA/添加到主屏幕（可选）
-  - 上传进度/失败重试与地图选点等新组件的交互整合（与 M11/M12 联动）
+目标：把应用中心拉回「我和女朋友一起保存、查看、探索旅行照片」的核心目的；提升视觉、移动端体验与 iOS Safari/主屏幕适配。
+
+已确认决策：
+
+- 保留 FastAPI + 静态 HTML/CSS/JS 架构，不迁移 React/Cloudflare Pages
+- 首要叙事是「世界各地的旅行照片/地点足迹」；缩略图与照片详情是必须但次要的载体
+- 主界面不常驻显示下载格式选择；原图/WebP/标准 JPEG 仅在下载流程中选择
+- 支持 iPhone「添加到主屏幕」后以 standalone 方式打开（manifest、apple-touch-icon、meta、Worker 白名单）
+- 视觉方向：旅行手账/明信片质感，暖纸色 + 墨色 + 莓红主色，保持情侣相册的温暖感；先使用 frontend-design review 结论修正对比度、字号、触控与信息层级
+
+| # | 任务 | 状态 |
+|---|------|------|
+| 14.1 | 信息架构与旅行足迹首页：`GET /api/places` 地点聚合、关键词匹配地点、`unplaced` 筛选；前端地点卡片首页与地点视角，移除 Header 技术性格式筛选 | ✅ 已完成 |
+| 14.2 | 设计系统、iOS 基础与 PWA 壳：颜色/字号/间距 token、对比度、`viewport-fit=cover`/safe-area/`100dvh`、16px 表单、manifest/icons/apple meta/theme-color、Worker 白名单 | ⏳ 待办 |
+| 14.3 | 照片浏览与灯箱：响应式网格、缩略/详情层级、卡片触控、选择栏吸底、灯箱上一张/下一张与滑动/键盘、焦点管理 | ⏳ 待办 |
+| 14.4 | 下载弹窗与整理模式：移除主页面常驻格式选择，下载弹窗承载原图/WebP/标准 JPEG 选项与说明 | ⏳ 待办 |
+| 14.5 | 上传、地点弹窗移动端与反馈：HEIC MIME、上传选项与状态、toast、地点弹窗全屏/底部抽屉与固定操作栏 | ⏳ 待办 |
+| 14.6 | 验证与文档：桌面/手机/iOS Safari、PWA 添加到主屏幕、质量门禁与文档同步 | ⏳ 待办 |
 
 ---
 

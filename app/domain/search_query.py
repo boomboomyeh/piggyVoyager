@@ -11,6 +11,7 @@ class SearchQuery(BaseModel):
 
     keyword: str | None = None
     location: str | None = None
+    unplaced: bool = False
     start: AwareDatetime | None = None
     end: AwareDatetime | None = None
     source_format: ImageFormat | None = None

@@ -244,8 +244,9 @@ piggyVoyager/
 
 | 条件 | 匹配规则 |
 |------|---------|
-| `keyword` | 大小写不敏感子串匹配 `filename` / `caption` / 任一 `tag` |
+| `keyword` | 大小写不敏感子串匹配 `filename` / `caption` / `location` / 任一 `tag` |
 | `location` | 大小写不敏感子串匹配 `location` |
+| `unplaced` | `true` 时仅匹配 `location` 为空或纯空白的照片 |
 | `start` / `end` | `taken_at` 闭区间 `[start, end]`；`taken_at` 为空的照片不命中；必须带时区，naive 时间返回 422 |
 | `source_format` | 原始上传格式精确匹配（API 参数名 `format`：`jpeg/png/webp/cr2/heif`）；旧照片为 `None` 不命中格式筛选 |
 
@@ -316,7 +317,7 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `taken_at` 升序返回，每项包含 `geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
+| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `taken_at` 升序返回，每项包含 `geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
 | GET | `/api/photos/{id}` | 是 | 单条元数据（含 `thumb_url`/`display_url`）；不存在返回 404 |
 | GET | `/api/photos/{id}/content` | 是 | 兼容取图：二进制流式返回并透传 `Content-Type`；`variant=original`（默认）\| `thumb` \| `webp` \| `jpeg`；对应版本不存在返回 404 |
 | POST | `/api/photos/presign` | 是 | 直传准备：JSON `{"files": [{"index", "filename", "size"}, ...]}`；校验扩展名/大小，返回 `{"data": {"items": [{"index", "filename", "photo_id", "key", "upload_url", "headers", "expires_in"}], "errors": [{"index", "filename", "code", "message"}]}}`；`upload_url` 为绑定 `Content-Type` 的 presigned PUT URL |
@@ -345,6 +346,12 @@ piggyVoyager/
 | GET | `/api/config` | 是 | 返回浏览器运行时配置：`{"data": {"google_maps_api_key": str \| null}}` |
 | POST | `/api/geo/search` | 是 | 地址搜索：JSON `{"query": str}`（去除首尾空格后 1–200 字符）；返回 `{"data": {"candidates": [{"location", "geo": {"latitude", "longitude"}}]}}`，最多 5 条；上游失败降级为空列表 |
 | POST | `/api/geo/reverse` | 是 | 逆地理编码：JSON `{"latitude", "longitude"}`；返回 `{"data": {"location": str \| null}}`（`language=zh-CN`）；上游失败降级为 `null` |
+
+### 9.5 地点汇总
+
+| 方法 | 路径 | 需认证 | 说明 |
+|------|------|--------|------|
+| GET | `/api/places` | 是 | 返回按 `location` 分组的 `places` 列表：`location`（无地点为 `null`）、`photo_count`、`geo`（组内平均坐标或 `null`）、`start_at`/`end_at`、`cover_photo_id`、`cover_thumb_url`（presigned GET 或 `null`）；按最近时间倒序，无地点分组排最后 |
 
 ---
 
