@@ -33,7 +33,7 @@ async function api(path, options = {}) {
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     const message = (body && body.error && body.error.message) || "请求失败";
-    if (res.status === 401 && path !== "/api/login") {
+    if (res.status === 401 && !path.startsWith("/api/login")) {
       showLogin();
     }
     throw new Error(message);
@@ -72,8 +72,24 @@ function showLogin() {
   mapsConfigPromise = null;
   selectedIds.clear();
   currentPhotos = [];
+  showPasswordStep();
   $("login-view").classList.remove("hidden");
   $("app-view").classList.add("hidden");
+}
+
+function showPasswordStep() {
+  $("totp-step").classList.add("hidden");
+  $("password-step").classList.remove("hidden");
+  $("totp-code").value = "";
+  $("login-error").textContent = "";
+}
+
+function showTotpStep() {
+  $("password-step").classList.add("hidden");
+  $("totp-step").classList.remove("hidden");
+  $("totp-code").value = "";
+  $("login-error").textContent = "";
+  $("totp-code").focus();
 }
 
 function showApp() {
@@ -85,13 +101,37 @@ function showApp() {
 
 async function login() {
   try {
-    await api("/api/login", {
+    const data = await api("/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: $("password").value }),
     });
     $("password").value = "";
     $("login-error").textContent = "";
+    if (data && data.requires_totp) {
+      showTotpStep();
+      return;
+    }
+    showApp();
+  } catch (err) {
+    $("login-error").textContent = err.message;
+  }
+}
+
+async function verifyTotp() {
+  const code = $("totp-code").value.trim();
+  if (!/^\d{6}$/.test(code)) {
+    $("login-error").textContent = "请输入 6 位数字验证码";
+    return;
+  }
+  $("login-error").textContent = "";
+  try {
+    await api("/api/login/totp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    $("totp-code").value = "";
     showApp();
   } catch (err) {
     $("login-error").textContent = err.message;
@@ -912,6 +952,11 @@ $("login-btn").addEventListener("click", login);
 $("password").addEventListener("keydown", (e) => {
   if (e.key === "Enter") login();
 });
+$("totp-btn").addEventListener("click", verifyTotp);
+$("totp-code").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") verifyTotp();
+});
+$("totp-back-btn").addEventListener("click", showPasswordStep);
 $("logout-btn").addEventListener("click", logout);
 $("search-btn").addEventListener("click", search);
 $("search-input").addEventListener("keydown", (e) => {

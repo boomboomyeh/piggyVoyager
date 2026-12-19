@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     google_geocoding_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
     login_max_failed_attempts: int = Field(default=5, ge=1)
     login_failure_window_seconds: int = Field(default=300, gt=0)
+    totp_secret: str | None = None
+    totp_pending_max_age_seconds: int = Field(default=300, gt=0, le=3600)
 
     @property
     def r2_endpoint(self) -> str:

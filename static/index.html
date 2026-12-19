@@ -11,8 +11,16 @@
     <div class="login-card">
       <h1>🐷 PiggyVoyager</h1>
       <p class="subtitle">只属于我们的小相册</p>
-      <input id="password" type="password" placeholder="输入我们的暗号" autocomplete="current-password">
-      <button id="login-btn">进入</button>
+      <div id="password-step">
+        <input id="password" type="password" placeholder="输入我们的暗号" autocomplete="current-password">
+        <button id="login-btn">进入</button>
+      </div>
+      <div id="totp-step" class="hidden">
+        <p class="subtitle">请输入身份验证器中的 6 位验证码</p>
+        <input id="totp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码">
+        <button id="totp-btn">验证</button>
+        <button id="totp-back-btn" class="secondary-link">返回输入口令</button>
+      </div>
       <p id="login-error" class="error"></p>
     </div>
   </div>

@@ -13,6 +13,7 @@ from app.api.security import SecurityHeadersMiddleware
 from app.config import Settings
 from app.domain.album import Album
 from app.infrastructure.cookie_auth import CookieAuth
+from app.infrastructure.pyotp_totp import PyotpTotp
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
 from app.service.album_service import AlbumService
@@ -20,6 +21,7 @@ from app.service.auth_service import AuthService
 from app.service.geo_service import GeoService
 from app.service.login_rate_limiter import LoginRateLimiter
 from app.service.photo_service import PhotoService
+from app.service.totp_service import TotpService
 from tests.helpers import FakeGeocoder, FakeR2Client, make_settings
 
 AUTH_PASSWORD = "pw"
@@ -53,7 +55,16 @@ def client(app_settings: Settings) -> TestClient:
         settings,
     )
     app.state.album_service = AlbumService(album)
-    app.state.auth_service = AuthService(CookieAuth(AUTH_PASSWORD, "session-secret", 3600))
+    totp_service = TotpService(PyotpTotp(settings.totp_secret)) if settings.totp_secret else None
+    app.state.auth_service = AuthService(
+        CookieAuth(
+            AUTH_PASSWORD,
+            "session-secret",
+            3600,
+            settings.totp_pending_max_age_seconds,
+        ),
+        totp_service,
+    )
     app.state.geo_service = GeoService(FakeGeocoder())
     app.state.login_rate_limiter = LoginRateLimiter(
         settings.login_max_failed_attempts,

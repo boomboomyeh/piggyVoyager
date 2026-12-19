@@ -71,6 +71,16 @@ button {
   color: #fff;
 }
 
+.login-card .secondary-link {
+  background: transparent;
+  color: var(--muted);
+}
+
+#totp-code {
+  text-align: center;
+  letter-spacing: 0.35em;
+}
+
 .error {
   color: #e07a7a;
   font-size: 13px;

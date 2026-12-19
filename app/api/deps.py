@@ -10,6 +10,7 @@ from app.service.login_rate_limiter import LoginRateLimiter
 from app.service.photo_service import PhotoService
 
 COOKIE_NAME = "piggyvoyager_session"
+PENDING_COOKIE_NAME = "piggyvoyager_2fa"
 
 
 def get_settings(request: Request) -> Settings:

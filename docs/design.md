@@ -290,13 +290,14 @@ piggyVoyager/
 无状态签名 Cookie 方案：
 
 1. 共享口令与签名密钥分别通过 `AUTH_PASSWORD`、`SESSION_SECRET_KEY` 配置
-2. 登录：`POST /api/login` 提交 `{password}` → `hmac.compare_digest` 常数时间比较 → 通过则用 `itsdangerous.URLSafeTimedSerializer` 签发带时间戳的签名 Cookie
-3. 会话校验：`app/api/deps.py::get_current_session` 解析 Cookie，验证签名与有效期（`max_age=session_max_age_seconds`，默认 7 天）
-4. Cookie 属性：`HttpOnly` + `SameSite=Lax` + `Secure`（由 `COOKIE_SECURE` 控制，线上双环境为 `true`）+ `Max-Age=session_max_age_seconds`
-5. 登出：`POST /api/logout` 清除 Cookie，不要求已登录（幂等）
-6. 需要认证的接口：`/api/session`、`/api/config`、`/api/geo/*` 与 `/api/photos/*`（全部由路由依赖校验）；`/api/login`、`/api/logout` 不需要认证
-7. 登录限流：按 `CF-Connecting-IP`（缺失时回退客户端地址）做内存滑动窗口限流，默认 5 次失败 / 300 秒，超限返回 429 并带 `Retry-After`
-8. 安全加固：关闭 FastAPI `/docs`、`/redoc`、`/openapi.json`；Worker 仅放行静态文件白名单与 `/api/*`，其余路径在边缘直接返回 404；响应附加 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、HSTS，`/api/*` 附加 `Cache-Control: no-store`
+2. 登录：`POST /api/login` 校验 `{password}`；未配置 `TOTP_SECRET` 时直接签发正式会话 Cookie；已配置时签发有效期为 `totp_pending_max_age_seconds`（默认 300 秒）的待验证 Cookie `piggyvoyager_2fa`，返回 `{"data": {"requires_totp": true, "authenticated": false}}`
+3. 二次验证：`POST /api/login/totp` 提交 `{"code": "123456"}`，结合待验证 Cookie 验签并校验 TOTP（`pyotp`，RFC 6238，±1 个 30 秒时间片）；校验通过后签发正式会话 Cookie 并清除待验证 Cookie；重复使用已用时间片会被拒绝
+4. 会话校验：`app/api/deps.py::get_current_session` 解析 Cookie，验证签名与有效期（`max_age=session_max_age_seconds`，默认 7 天）
+5. Cookie 属性：`HttpOnly` + `SameSite=Lax` + `Secure`（由 `COOKIE_SECURE` 控制，线上双环境为 `true`）+ `Max-Age=session_max_age_seconds`
+6. 登出：`POST /api/logout` 清除正式会话与待验证 Cookie，不要求已登录（幂等）
+7. 需要认证的接口：`/api/session`、`/api/config`、`/api/geo/*` 与 `/api/photos/*`（全部由路由依赖校验）；`/api/login`、`/api/login/totp`、`/api/logout` 不需要认证
+8. 登录限流：按 `CF-Connecting-IP`（缺失时回退客户端地址）做内存滑动窗口限流，默认 5 次失败 / 300 秒，超限返回 429 并带 `Retry-After`
+9. 安全加固：关闭 FastAPI `/docs`、`/redoc`、`/openapi.json`；Worker 仅放行静态文件白名单与 `/api/*`，其余路径在边缘直接返回 404；响应附加 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、HSTS，`/api/*` 附加 `Cache-Control: no-store`
 
 ---
 
@@ -306,8 +307,9 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| POST | `/api/login` | 否 | 提交 `{"password": "..."}`；成功设置 Cookie 并返回 `{"data": {"authenticated": true}}`；错误返回 401 |
-| POST | `/api/logout` | 否 | 清除 Cookie，返回 `{"data": {"authenticated": false}}` |
+| POST | `/api/login` | 否 | 提交 `{"password": "..."}`；未开启 TOTP 时成功设置会话 Cookie 并返回 `{"data": {"authenticated": true}}`；已开启 TOTP 时设置待验证 Cookie 并返回 `{"data": {"requires_totp": true, "authenticated": false}}`；错误返回 401，超限 429 |
+| POST | `/api/login/totp` | 否 | 提交 `{"code": "123456"}` + 待验证 Cookie；验证通过设置正式会话 Cookie 并返回 `{"data": {"authenticated": true}}`；验证码错误或挑战过期返回 401，超限 429 |
+| POST | `/api/logout` | 否 | 清除会话与待验证 Cookie，返回 `{"data": {"authenticated": false}}` |
 | GET | `/api/session` | 是 | 返回 200 `{"data": {"authenticated": true}}`；未登录 401 |
 
 ### 9.2 照片
@@ -374,6 +376,8 @@ piggyVoyager/
 | `google_geocoding_timeout_seconds` | `GOOGLE_GEOCODING_TIMEOUT_SECONDS` | `5.0` | Geocoding 请求超时（0–30 秒） |
 | `login_max_failed_attempts` | `LOGIN_MAX_FAILED_ATTEMPTS` | `5` | 登录限流窗口内最大失败次数（≥ 1） |
 | `login_failure_window_seconds` | `LOGIN_FAILURE_WINDOW_SECONDS` | `300` | 登录失败限流滑动窗口（秒） |
+| `totp_secret` | `TOTP_SECRET` | `None` | TOTP 共享 Base32 Secret；未配置时关闭 TOTP 二次验证 |
+| `totp_pending_max_age_seconds` | `TOTP_PENDING_MAX_AGE_SECONDS` | `300` | 密码验证通过后待验证 Cookie 有效期（秒） |
 
 > 线上 Worker 当前通过 `src/index.ts` 转发 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`；
 > `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS` 在线上使用默认值，如需自定义需同时在 `src/index.ts` 的 `Env` 与 `envVars` 中转发。
@@ -397,6 +401,7 @@ piggyVoyager/
 | `pillow-heif` | HEIC/HEIF 解码（注册 Pillow opener） |
 | `rawpy`（依赖 `numpy`） | 佳能 CR2 RAW 解码（LibRaw） |
 | `httpx` | 异步调用 Google Geocoding API |
+| `pyotp` | RFC 6238 TOTP 动态码校验 |
 
 开发/测试依赖（`requirements-dev.txt`）：
 
