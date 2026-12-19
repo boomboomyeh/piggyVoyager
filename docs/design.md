@@ -406,8 +406,9 @@ piggyVoyager/
 **上传阶段（无感）**：
 
 1. 苹果手机照片（HEIC/JPEG）：上传后异步转换 worker 用 Pillow / pillow-heif 读取 EXIF GPS IFD，DMS 转十进制，写入 `geo` 并标记 `location_source="exif"`；有坐标且 `location` 为空时由后端 `GoogleGeocoder.reverse` 回填地点文本
-2. 佳能相机照片（CR2，通常无 GPS）：上传过程不弹出地图或地点步骤，`geo` 保持 `None`，照片正常入库展示
-3. 上传表单不提供地图选点/坐标输入；EXIF 解析失败或没有 GPS 不影响上传与转换
+2. 佳能相机照片（CR2，通常无 GPS）：上传过程不弹出地图或地点步骤，`geo` 保持 `None`，照片正常入库展示；CR2 不解析 EXIF GPS，后续用地图编辑补录
+3. 上传表单移除现有「地点」文本输入框（只保留文件/标签/备注），不提供地图选点/坐标输入；地点完全由 EXIF 自动填入或上传后地图编辑；EXIF 解析失败或没有 GPS 不影响上传与转换
+4. M12 不从 EXIF 自动填充 `taken_at`（拍摄时间后续单独评估）
 
 **上传后编辑（手动）**：
 
@@ -418,7 +419,7 @@ piggyVoyager/
 ### 12.3 后端地理能力
 
 - 协议（`app/service/protocols/`）：`ExifExtractorProtocol.extract(content, image_format) -> ExtractedGeo | None`；`GeocoderProtocol.search(query) / reverse(geo)`
-- 基础设施：`PillowExifExtractor`（只依赖 Pillow/pillow-heif）；`GoogleGeocoder`（`httpx` 调用 Google Geocoding API，支持超时与失败降级，不阻塞入库/转换）
+- 基础设施：`PillowExifExtractor`（只依赖 Pillow/pillow-heif，仅 JPEG/HEIC/PNG/WebP 等，不解析 CR2）；`GoogleGeocoder`（`httpx` 调用 Google Geocoding API，逆地理编码 `language=zh-CN`，支持超时与失败降级，不阻塞入库/转换）
 - 配置：
   - `GOOGLE_MAPS_API_KEY`：浏览器地图 key（HTTP Referrer 限制 prod/test 域名），通过 `GET /api/config`（需登录）下发给前端
   - `GOOGLE_GEOCODING_API_KEY`：服务端 key（限制 Geocoding API），仅容器内使用

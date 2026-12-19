@@ -179,7 +179,9 @@
 - **地图服务**：Google Maps JS API（地图展示/点击/拖拽 marker + 地址搜索）；脚本加载失败（如大陆网络不可达）降级为手动输入地点文本与经纬度
 - **逆地理编码**：后端 Google Geocoding API（服务端 key）；地图选点、地址搜索和 EXIF 自动提取共用 `GoogleGeocoder`
 - **位置来源与覆盖**：EXIF 自动填入标记 `exif`；地图选点保存标记 `map`（手动输入经纬度标记 `manual`）；手动编辑直接覆盖选中照片的原有位置；支持清空地点/坐标
-- **本轮范围**：上传 EXIF 自动填充 + 上传后单张/批量地点编辑；EXIF 自动填 `taken_at` 作为可选项后续评估
+- **上传表单**：移除现有「地点」文本输入框（只保留文件/标签/备注），保持上传无感；CR2 不解析 EXIF GPS，后续地图编辑补录
+- **地点文本语言**：逆地理编码自动填充使用 `language=zh-CN`，用户可手动改写
+- **本轮范围**：上传 EXIF 自动填充 + 上传后单张/批量地点编辑；**不包含** EXIF 自动填 `taken_at`（后续单独评估）
 - **数据模型**：`Photo` 增加 `geo: GeoPoint | None`（lat/lng 校验）、`location_source: exif|map|manual`；`location` 保持可读地点文本
 - **接口**：`GET /api/config`（鉴权，返回浏览器地图 key）、`POST /api/geo/search` / `POST /api/geo/reverse`（后端 Google 代理）、`PATCH /api/photos/{id}`、`PATCH /api/photos/batch-location`（批量地点编辑）；`confirm` 不承载地图选点；`GET /api/photos` 返回 `geo`/`location`/`location_source`
 - **配置**：`GOOGLE_MAPS_API_KEY`（浏览器 key，HTTP Referrer 限制 prod/test 域名）、`GOOGLE_GEOCODING_API_KEY`（服务端 key，限制 Geocoding API）；需启用 Maps JavaScript API + Geocoding API，未配置时前端地图隐藏/仅手动输入
