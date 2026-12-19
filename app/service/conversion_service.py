@@ -5,8 +5,10 @@ from pathlib import Path
 from uuid import UUID
 
 from app.domain.album import Album
-from app.domain.image_format import detect_image_format
+from app.domain.geo import GeoPoint
+from app.domain.image_format import ImageFormat, detect_image_format
 from app.domain.photo import ProcessingStatus
+from app.service.protocols.exif_extractor import ExifExtractorProtocol
 from app.service.protocols.image_converter import ImageConverterProtocol
 from app.service.protocols.metadata_repository import MetadataRepositoryProtocol
 from app.service.protocols.photo_storage import PhotoStorageProtocol
@@ -26,12 +28,14 @@ class ConversionService:
         repository: MetadataRepositoryProtocol,
         lock: asyncio.Lock,
         converter: ImageConverterProtocol,
+        exif_extractor: ExifExtractorProtocol,
     ) -> None:
         self._album = album
         self._storage = storage
         self._repository = repository
         self._lock = lock
         self._converter = converter
+        self._exif_extractor = exif_extractor
         self._queue: asyncio.Queue[UUID] = asyncio.Queue()
         self._queued: set[UUID] = set()
         self._task: asyncio.Task[None] | None = None
@@ -92,6 +96,7 @@ class ConversionService:
             await self._fail(photo_id, "无法识别的图片格式")
             return
 
+        geo = await self._extract_geo(photo_id, content, image_format)
         uploaded_keys: list[str] = []
         try:
             result = await asyncio.to_thread(self._converter.convert, content, image_format)
@@ -111,7 +116,7 @@ class ConversionService:
             await self._fail(photo_id, str(exc))
             return
 
-        await self._finish(photo_id, thumb_key, webp_key, jpeg_key, uploaded_keys)
+        await self._finish(photo_id, thumb_key, webp_key, jpeg_key, geo, uploaded_keys)
 
     async def _set_status(
         self,
@@ -129,12 +134,25 @@ class ConversionService:
             self._album.add(updated)
             await self._save_index(photo_id)
 
+    async def _extract_geo(
+        self,
+        photo_id: UUID,
+        content: bytes,
+        image_format: ImageFormat,
+    ) -> GeoPoint | None:
+        try:
+            return await asyncio.to_thread(self._exif_extractor.extract, content, image_format)
+        except Exception:
+            logger.warning("Failed to extract EXIF GPS for %s", photo_id, exc_info=True)
+            return None
+
     async def _finish(
         self,
         photo_id: UUID,
         thumb_key: str,
         webp_key: str,
         jpeg_key: str | None,
+        geo: GeoPoint | None,
         uploaded_keys: list[str],
     ) -> None:
         cleanup = False
@@ -143,15 +161,17 @@ class ConversionService:
             if current is None:
                 cleanup = True
             else:
-                updated = current.model_copy(
-                    update={
-                        "thumb_key": thumb_key,
-                        "webp_key": webp_key,
-                        "jpeg_key": jpeg_key,
-                        "processing_status": "ready",
-                        "processing_error": None,
-                    }
-                )
+                updates: dict[str, object] = {
+                    "thumb_key": thumb_key,
+                    "webp_key": webp_key,
+                    "jpeg_key": jpeg_key,
+                    "processing_status": "ready",
+                    "processing_error": None,
+                }
+                if geo is not None and current.geo is None and current.location_source is None:
+                    updates["geo"] = geo
+                    updates["location_source"] = "exif"
+                updated = current.model_copy(update=updates)
                 self._album.add(updated)
                 try:
                     await self._repository.save(self._album)
