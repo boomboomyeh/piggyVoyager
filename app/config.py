@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     webp_quality: int = Field(default=82, ge=1, le=100)
     jpeg_quality: int = Field(default=92, ge=1, le=100)
     presigned_url_expires_seconds: int = Field(default=3600, ge=1, le=604800)
+    google_maps_api_key: str | None = None
+    google_geocoding_api_key: str | None = None
 
     @property
     def r2_endpoint(self) -> str:
