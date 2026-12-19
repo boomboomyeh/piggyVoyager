@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 LocationSource = Literal["exif", "map", "manual"]
+EditableLocationSource = Literal["map", "manual"]
 
 
 class GeoPoint(BaseModel):

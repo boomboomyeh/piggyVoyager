@@ -291,6 +291,128 @@ def test_list_photos_filters_by_source_format(client: TestClient) -> None:
     assert client.get("/api/photos", params={"format": "bmp"}).status_code == 422
 
 
+def test_patch_photo_location_and_clear(client: TestClient) -> None:
+    _login(client)
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
+    )
+    photo_id = upload.json()["data"]["id"]
+
+    resp = client.patch(
+        f"/api/photos/{photo_id}",
+        json={
+            "location": "  Tokyo  ",
+            "geo": {"latitude": 35.6762, "longitude": 139.6503},
+            "source": "map",
+        },
+    )
+    assert resp.status_code == 200
+    photo = resp.json()["data"]
+    assert photo["location"] == "Tokyo"
+    assert photo["geo"] == {"latitude": 35.6762, "longitude": 139.6503}
+    assert photo["location_source"] == "map"
+
+    cleared = client.patch(f"/api/photos/{photo_id}", json={})
+    assert cleared.status_code == 200
+    data = cleared.json()["data"]
+    assert data["location"] is None
+    assert data["geo"] is None
+    assert data["location_source"] is None
+
+
+def test_patch_photo_location_requires_source(client: TestClient) -> None:
+    _login(client)
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
+    )
+    photo_id = upload.json()["data"]["id"]
+
+    resp = client.patch(f"/api/photos/{photo_id}", json={"location": "Tokyo"})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["message"] == "请指定位置来源"
+
+
+def test_patch_photo_location_rejects_invalid_input(client: TestClient) -> None:
+    _login(client)
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
+    )
+    photo_id = upload.json()["data"]["id"]
+
+    invalid_source = client.patch(
+        f"/api/photos/{photo_id}",
+        json={"location": "Tokyo", "source": "exif"},
+    )
+    invalid_geo = client.patch(
+        f"/api/photos/{photo_id}",
+        json={
+            "geo": {"latitude": 91, "longitude": 0},
+            "source": "manual",
+        },
+    )
+    assert invalid_source.status_code == 422
+    assert invalid_geo.status_code == 422
+
+
+def test_patch_missing_photo_returns_404(client: TestClient) -> None:
+    _login(client)
+    resp = client.patch(
+        "/api/photos/12345678-1234-5678-1234-567812345678",
+        json={"location": "Tokyo", "source": "manual"},
+    )
+    assert resp.status_code == 404
+
+
+def test_batch_patch_photo_locations(client: TestClient) -> None:
+    _login(client)
+    ids = []
+    for i in range(2):
+        upload = client.post(
+            "/api/photos",
+            files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
+        )
+        ids.append(upload.json()["data"]["id"])
+    missing_id = "12345678-1234-5678-1234-567812345678"
+    body = {
+        "ids": [*ids, missing_id],
+        "location": "Kyoto",
+        "geo": {"latitude": 35.0116, "longitude": 135.7681},
+        "source": "manual",
+    }
+    resp = client.patch("/api/photos/batch-location", json=body)
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert sorted(data["updated"]) == sorted(ids)
+    assert data["missing"] == [missing_id]
+
+    listing = client.get("/api/photos").json()["data"]
+    assert all(photo["location"] == "Kyoto" for photo in listing)
+    assert all(photo["location_source"] == "manual" for photo in listing)
+    assert all(photo["geo"] == {"latitude": 35.0116, "longitude": 135.7681} for photo in listing)
+
+    cleared = client.patch(
+        "/api/photos/batch-location",
+        json={"ids": ids, "location": None, "geo": None},
+    )
+    assert cleared.status_code == 200
+    listing = client.get("/api/photos").json()["data"]
+    assert all(photo["location"] is None for photo in listing)
+    assert all(photo["geo"] is None for photo in listing)
+    assert all(photo["location_source"] is None for photo in listing)
+
+
+def test_batch_patch_location_rejects_empty_ids(client: TestClient) -> None:
+    _login(client)
+    resp = client.patch(
+        "/api/photos/batch-location",
+        json={"ids": [], "location": "Tokyo", "source": "map"},
+    )
+    assert resp.status_code == 422
+
+
 def test_download_links_endpoint(client: TestClient) -> None:
     _login(client)
     upload = client.post(

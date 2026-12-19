@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from app.config import Settings
 from app.domain.album import Album
+from app.domain.geo import EditableLocationSource, GeoPoint
 from app.domain.image_format import (
     ImageFormat,
     ImageTooLargeError,
@@ -38,6 +39,10 @@ _HEADER_PREFIX_BYTES = 32
 
 class UploadConfirmationError(ValueError):
     """Raised when a directly uploaded object fails registration checks."""
+
+
+class InvalidLocationUpdateError(ValueError):
+    """Raised when a location edit is missing its source."""
 
 
 @dataclass(frozen=True)
@@ -132,6 +137,53 @@ class PhotoService:
 
     def get(self, photo_id: UUID) -> Photo | None:
         return self._album.get(photo_id)
+
+    async def update_locations(
+        self,
+        photo_ids: list[UUID],
+        *,
+        location: str | None,
+        geo: GeoPoint | None,
+        source: EditableLocationSource | None,
+    ) -> tuple[list[Photo], list[UUID]]:
+        """Update location fields for one or more photos atomically."""
+        normalized_location = _normalize_location(location)
+        if normalized_location is None and geo is None:
+            normalized_source: EditableLocationSource | None = None
+        else:
+            if source is None:
+                raise InvalidLocationUpdateError("请指定位置来源")
+            normalized_source = source
+
+        now = datetime.now(UTC)
+        updated_photos: list[Photo] = []
+        original_photos: list[Photo] = []
+        missing: list[UUID] = []
+        async with self._lock:
+            for photo_id in dict.fromkeys(photo_ids):
+                photo = self._album.get(photo_id)
+                if photo is None:
+                    missing.append(photo_id)
+                    continue
+                updated = photo.model_copy(
+                    update={
+                        "location": normalized_location,
+                        "geo": geo,
+                        "location_source": normalized_source,
+                        "updated_at": now,
+                    }
+                )
+                original_photos.append(photo)
+                updated_photos.append(updated)
+                self._album.add(updated)
+            if updated_photos:
+                try:
+                    await self._repository.save(self._album)
+                except Exception:
+                    for photo in original_photos:
+                        self._album.add(photo)
+                    raise
+        return updated_photos, missing
 
     async def delete_photos(self, photo_ids: list[UUID]) -> tuple[list[UUID], list[UUID]]:
         """Delete photos from the index and then remove all their R2 objects."""
@@ -365,6 +417,13 @@ class PhotoService:
             for photo_id in dict.fromkeys(photo_ids)
             if (photo := self._album.get(photo_id)) is not None
         ]
+
+
+def _normalize_location(location: str | None) -> str | None:
+    if location is None:
+        return None
+    stripped = location.strip()
+    return stripped or None
 
 
 def _build_r2_key(photo_id: UUID, taken_at: datetime | None, image_format: ImageFormat) -> str:
