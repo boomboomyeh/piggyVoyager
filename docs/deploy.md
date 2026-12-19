@@ -345,6 +345,7 @@ npx wrangler dev --env test
 | 浏览器直传/下载报 CORS 错误 | 检查对应桶 CORS 是否包含当前站点 Origin（本地为 `http://localhost:8000` / `http://127.0.0.1:8000`）及 `GET/HEAD/PUT`、`Content-Type`、`Range` |
 | presigned URL 返回 403 / ExpiredRequest | URL 默认 3600 秒过期，刷新页面重新获取；确认电脑时钟准确 |
 | 上传后 confirm 报「文件内容与扩展名不匹配」 | 前端上传时须按 presign 返回的 `headers`（`Content-Type`）PUT，且文件实际格式与扩展名一致 |
+| 更新 Secret 后容器内仍读不到新值 | Cloudflare Container 只在启动时读取 `envVars`；Secret 变更后需等待 `sleepAfter`（10 分钟）空闲休眠后重新唤醒，或重新部署/重建容器实例，新进程才会拿到新 Secret |
 | 地图弹窗不显示地图，只有手动输入 | 检查 `/api/config` 是否返回 `google_maps_api_key`、Worker Secret 是否配置；检查 Google Cloud Key 的 Referer 限制是否匹配当前域名、是否启用 Maps JavaScript API；网络无法访问 Google 时自动降级属预期行为 |
 | 地址搜索/逆地理编码无结果 | 检查 `GOOGLE_GEOCODING_API_KEY` 是否配置、是否启用 Geocoding API 且 Key 限制正确；查看容器日志中的 Geocoding 警告（不会打印 Key） |
 | 照片转换后没有自动地点 | 仅 JPEG/HEIC 等 Pillow 可读 EXIF 格式会解析 GPS；CR2 不解析 EXIF GPS；无 GPS 或逆地理编码失败时保留坐标或为空，可在照片上手动「编辑地点」 |

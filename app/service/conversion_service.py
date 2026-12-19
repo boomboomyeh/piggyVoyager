@@ -100,6 +100,8 @@ class ConversionService:
             return
 
         geo = await self._extract_geo(photo_id, content, image_format)
+        if geo is not None:
+            logger.info("EXIF GPS extracted for %s", photo_id)
         uploaded_keys: list[str] = []
         try:
             result = await asyncio.to_thread(self._converter.convert, content, image_format)
@@ -205,6 +207,7 @@ class ConversionService:
             updated = current.model_copy(update={"location": location})
             self._album.add(updated)
             await self._save_index(photo_id)
+            logger.info("Reverse geocoding filled location for %s", photo_id)
 
     async def _fail(self, photo_id: UUID, error: str) -> None:
         message = error[:_MAX_ERROR_LENGTH] if error else "图片转换失败"

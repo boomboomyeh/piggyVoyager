@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import Any
 
 from app.config import Settings
@@ -14,6 +15,8 @@ from app.service.auth_service import AuthService
 from app.service.conversion_service import ConversionService
 from app.service.geo_service import GeoService
 from app.service.photo_service import PhotoService
+
+logger = logging.getLogger(__name__)
 
 
 async def bootstrap(settings: Settings, app_state: Any) -> None:
@@ -34,6 +37,14 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
     )
 
     album = await repository.load()
+    logger.info(
+        "Application config loaded: photos=%d maps_key=%s geocoding_key=%s "
+        "geocoding_timeout_seconds=%s",
+        len(album.all()),
+        "configured" if settings.google_maps_api_key else "missing",
+        "configured" if settings.google_geocoding_api_key else "missing",
+        settings.google_geocoding_timeout_seconds,
+    )
     lock = asyncio.Lock()
     conversion_service = ConversionService(
         album,
