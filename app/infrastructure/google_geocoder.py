@@ -24,6 +24,7 @@ class GoogleGeocoder:
         self._api_key = api_key
         self._timeout = httpx.Timeout(timeout_seconds)
         self._transport = transport
+        self._warned_missing_key = False
 
     async def search(self, query: str) -> list[GeoSearchCandidate]:
         results = await self._geocode({"address": query})
@@ -50,6 +51,12 @@ class GoogleGeocoder:
 
     async def _geocode(self, params: dict[str, str]) -> list[dict[str, Any]]:
         if not self._api_key:
+            if not self._warned_missing_key:
+                logger.warning(
+                    "GOOGLE_GEOCODING_API_KEY is not configured; geocoding requests "
+                    "will return empty results"
+                )
+                self._warned_missing_key = True
             return []
         request_params = {**params, "key": self._api_key}
         try:
