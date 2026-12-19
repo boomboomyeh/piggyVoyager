@@ -37,7 +37,7 @@
 | M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 经 PR #6 合并 `develop`（`342cc07`）并部署测试环境 |
 | M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 2026-12-18 经 PR #7 合并 `develop`（`90e9d13`）并部署测试环境，端到端验证通过 |
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
-| M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | 🔄 开发中 | 12.1–12.4 已完成；设计见 `docs/design.md` 第 12 节，任务拆解见「M12」章节 |
+| M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | 🔄 开发中 | 12.1–12.5 已完成；设计见 `docs/design.md` 第 12 节，任务拆解见「M12」章节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用） | ⏳ 待规划 | 见「M13」章节 |
 | M14 | 前端风格、UI/UX 优化与 iOS 手机端适配 | ⏳ 待规划 | 见「M14」章节 |
 
@@ -194,7 +194,7 @@
 | 12.2 | EXIF GPS 自动提取：`ExifExtractorProtocol` + Pillow/pillow-heif 实现，转换管线静默写入 `geo`/`location`、失败不阻塞 | ✅ 已完成（12.3 接入逆地理编码回填 `location`） |
 | 12.3 | 后端地理服务：`GoogleGeocoder`（search/reverse，超时/失败降级）与 `/api/geo/search`、`/api/geo/reverse` 端点 | ✅ 已完成 |
 | 12.4 | 地点编辑接口：`PATCH /api/photos/{id}` 与 `PATCH /api/photos/batch-location`（坐标/文本校验、来源标记、更新索引） | ✅ 已完成 |
-| 12.5 | 前端地图弹窗与单张/批量编辑：照片/灯箱编辑入口、勾选后批量「编辑地点」、Google Maps 组件、手动坐标降级、清除地点 | ⏳ 待办 |
+| 12.5 | 前端地图弹窗与单张/批量编辑：照片/灯箱编辑入口、勾选后批量「编辑地点」、Google Maps 组件、手动坐标降级、清除地点 | ✅ 已完成 |
 | 12.6 | 测试与文档同步：EXIF/geocoder/批量编辑 UT、部署文档（Google Key 配置）、`docs/design.md`/README 更新 | ⏳ 待办 |
 
 ## M13 双因素认证（TOTP Authenticator，待规划）
