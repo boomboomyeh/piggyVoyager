@@ -29,6 +29,13 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 前端整理模式支持批量编辑地点/删除/下载；下载弹窗承载多格式勾选（原图 / WebP 预览 / 标准 JPEG，默认原图），每张照片按所选格式各出一份（同图同 key 去重、无对应版本回退原图），前端基于 presigned GET 抓取后在浏览器生成 ZIP
 - 列表支持按原始格式筛选（`format` 参数，基于 `Photo.source_format`）
 
+**M14 前端叙事、移动端与 PWA**：
+- 首页以「我们的旅行足迹」地点聚合为主叙事，点击地点查看该地照片流；未标记地点单独归档
+- 照片区默认只展示缩略图与地点/日期/备注层级；点击「整理照片」进入整理模式后才显示勾选与批量操作
+- 下载格式仅在下载弹窗中选择；上传面板展示已选摘要、批次进度与错误反馈，支持 HEIC/HEIF MIME
+- 手机端地点弹窗为底部抽屉 + 固定操作栏，适配 iOS Safe Area；全局 toast 反馈上传/删除/下载/地点保存结果
+- 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest` 与 `/icons/`
+
 **暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
 
 ---
@@ -164,7 +171,7 @@ piggyVoyager/
 │       ├── r2_metadata_repository.py    # MetadataRepositoryProtocol 实现
 │       ├── cookie_auth.py               # AuthProtocol 实现
 │       └── pillow_image_converter.py    # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
-├── static/                              # index.html / app.js / zip.js / style.css
+├── static/                              # index.html / app.js / zip.js / style.css / manifest.webmanifest / icons/
 ├── tests/                               # 单元测试
 ├── docs/
 │   ├── design.md                        # 本文档
