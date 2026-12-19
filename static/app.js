@@ -14,11 +14,14 @@ let pollTimer = null;
 let currentPhotos = [];
 let places = [];
 let activePlace = null;
+let organizeMode = false;
 let lightboxPhoto = null;
 let lightboxPhotos = [];
 let lightboxIndex = -1;
 let lightboxReturnFocus = null;
 let lightboxTouchStart = null;
+let downloadBusy = false;
+let downloadModalReturnFocus = null;
 let mapsConfigPromise = null;
 let mapsLoadPromise = null;
 const selectedIds = new Set();
@@ -75,7 +78,12 @@ function showLogin() {
   clearPoll();
   closeLightbox();
   closeLocationModal();
+  closeDownloadModal(true);
   document.body.classList.remove("has-selection-bar");
+  organizeMode = false;
+  $("app-view").classList.remove("organize-mode");
+  $("organize-toggle").textContent = "整理照片";
+  $("organize-toggle").setAttribute("aria-pressed", "false");
   mapsConfigPromise = null;
   selectedIds.clear();
   currentPhotos = [];
@@ -483,9 +491,17 @@ function trapLightboxFocus(event) {
 }
 
 function updateSelectionBar() {
-  const bar = $("selection-bar");
-  const visible = currentPhotos.length > 0;
-  bar.classList.toggle("hidden", !visible);
+  const canOrganize = currentPhotos.length > 0;
+  $("organize-toggle").classList.toggle("hidden", !canOrganize);
+  if (!canOrganize && organizeMode) {
+    organizeMode = false;
+    $("app-view").classList.remove("organize-mode");
+    $("organize-toggle").textContent = "整理照片";
+    $("organize-toggle").setAttribute("aria-pressed", "false");
+    selectedIds.clear();
+  }
+  const visible = organizeMode && canOrganize;
+  $("selection-bar").classList.toggle("hidden", !visible);
   document.body.classList.toggle("has-selection-bar", visible);
   const count = selectedIds.size;
   $("selected-count").textContent = `已选 ${count} 张`;
@@ -496,6 +512,20 @@ function updateSelectionBar() {
   const selectedOnPage = currentPhotos.filter((photo) => selectedIds.has(photo.id)).length;
   selectAll.checked = currentPhotos.length > 0 && selectedOnPage === currentPhotos.length;
   selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < currentPhotos.length;
+}
+
+function setOrganizeMode(active) {
+  organizeMode = active && currentPhotos.length > 0;
+  $("app-view").classList.toggle("organize-mode", organizeMode);
+  $("organize-toggle").textContent = organizeMode ? "完成整理" : "整理照片";
+  $("organize-toggle").setAttribute("aria-pressed", String(organizeMode));
+  if (!organizeMode) {
+    selectedIds.clear();
+    document.querySelectorAll(".photo-select").forEach((checkbox) => {
+      checkbox.checked = false;
+    });
+  }
+  updateSelectionBar();
 }
 
 function toggleSelectAll() {
@@ -564,16 +594,61 @@ function triggerBlobDownload(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
+function openDownloadModal() {
+  if (!selectedIds.size) return;
+  downloadModalReturnFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  $("download-summary").textContent = `已选择 ${selectedIds.size} 张照片，将打包为一个 ZIP 文件下载。`;
+  $("download-error").textContent = "";
+  $("download-status").classList.add("hidden");
+  $("download-status").textContent = "";
+  $("download-modal").classList.remove("hidden");
+  document.body.classList.add("modal-open");
+  const checked = $("download-modal").querySelector(".format-option input:checked");
+  (checked || $("format-original")).focus();
+}
+
+function closeDownloadModal(force = false) {
+  if (downloadBusy && !force) return;
+  if (force) downloadBusy = false;
+  $("download-modal").classList.add("hidden");
+  document.body.classList.remove("modal-open");
+  $("download-error").textContent = "";
+  $("download-status").classList.add("hidden");
+  $("download-status").textContent = "";
+  const focusTarget = downloadModalReturnFocus;
+  downloadModalReturnFocus = null;
+  if (focusTarget && focusTarget.isConnected && !focusTarget.disabled) focusTarget.focus();
+}
+
+function resetDownloadControls() {
+  $("download-confirm-btn").disabled = false;
+  $("download-confirm-btn").textContent = "下载 ZIP";
+  $("download-cancel-btn").disabled = false;
+  $("download-modal-close").disabled = false;
+}
+
 async function downloadSelected() {
+  if (downloadBusy) return;
   const ids = Array.from(selectedIds);
-  if (!ids.length) return;
-  const formats = selectedDownloadFormats();
-  if (!formats.length) {
-    setAppError("请至少选择一种下载格式");
+  if (!ids.length) {
+    closeDownloadModal();
     return;
   }
-  setAppError("");
-  setUploadStatus("正在准备下载...");
+  const formats = selectedDownloadFormats();
+  if (!formats.length) {
+    $("download-error").textContent = "请至少选择一种下载格式";
+    return;
+  }
+  downloadBusy = true;
+  $("download-error").textContent = "";
+  $("download-status").textContent = "正在准备 ZIP…";
+  $("download-status").classList.remove("hidden");
+  $("download-confirm-btn").disabled = true;
+  $("download-confirm-btn").textContent = "正在准备…";
+  $("download-cancel-btn").disabled = true;
+  $("download-modal-close").disabled = true;
+  let completed = false;
   try {
     const data = await api("/api/photos/download-links", {
       method: "POST",
@@ -583,17 +658,27 @@ async function downloadSelected() {
     const files = data.files || [];
     if (!files.length) throw new Error("没有可下载的照片");
     const zipEntries = [];
-    for (const file of files) {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      $("download-status").textContent = `正在准备 ZIP（${index + 1} / ${files.length}）…`;
       const res = await fetch(file.url);
       if (!res.ok) throw new Error(`下载失败：${file.filename}`);
       const buffer = await res.arrayBuffer();
       zipEntries.push({ name: file.filename, data: new Uint8Array(buffer) });
     }
     triggerBlobDownload(createZipBlob(zipEntries), "piggyvoyager-photos.zip");
+    completed = true;
   } catch (err) {
-    setAppError(err.message);
+    $("download-error").textContent = err.message;
   } finally {
-    setUploadStatus("");
+    downloadBusy = false;
+    resetDownloadControls();
+    if (completed) {
+      closeDownloadModal();
+    } else {
+      $("download-status").classList.add("hidden");
+      $("download-status").textContent = "";
+    }
   }
 }
 
@@ -1164,13 +1249,20 @@ $("cancel-upload").addEventListener("click", hideUploadForm);
 $("submit-upload").addEventListener("click", upload);
 $("prev-page").addEventListener("click", () => loadPhotos(currentPage - 1));
 $("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));
+$("organize-toggle").addEventListener("click", () => setOrganizeMode(!organizeMode));
 $("select-all").addEventListener("change", toggleSelectAll);
 $("edit-location-selected").addEventListener("click", () => {
   const photos = currentPhotos.filter((photo) => selectedIds.has(photo.id));
   openLocationEditor(photos);
 });
 $("delete-selected").addEventListener("click", deleteSelected);
-$("download-selected").addEventListener("click", downloadSelected);
+$("download-selected").addEventListener("click", openDownloadModal);
+$("download-modal-close").addEventListener("click", () => closeDownloadModal());
+$("download-cancel-btn").addEventListener("click", () => closeDownloadModal());
+$("download-confirm-btn").addEventListener("click", downloadSelected);
+$("download-modal").addEventListener("click", (event) => {
+  if (event.target === $("download-modal")) closeDownloadModal();
+});
 $("lightbox-close").addEventListener("click", closeLightbox);
 $("lightbox-prev").addEventListener("click", (event) => {
   event.stopPropagation();
@@ -1229,9 +1321,14 @@ $("location-modal").addEventListener("click", (event) => {
   if (event.target === $("location-modal")) closeLocationModal();
 });
 document.addEventListener("keydown", (event) => {
+  const downloadModalOpen = !$("download-modal").classList.contains("hidden");
   const locationModalOpen = !$("location-modal").classList.contains("hidden");
   const lightboxOpen = !$("lightbox").classList.contains("hidden");
   if (event.key === "Escape") {
+    if (downloadModalOpen) {
+      closeDownloadModal();
+      return;
+    }
     if (locationModalOpen) {
       closeLocationModal();
       return;
@@ -1239,7 +1336,7 @@ document.addEventListener("keydown", (event) => {
     if (lightboxOpen) closeLightbox();
     return;
   }
-  if (!lightboxOpen || locationModalOpen) return;
+  if (!lightboxOpen || locationModalOpen || downloadModalOpen) return;
   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
     event.preventDefault();
     stepLightbox(event.key === "ArrowLeft" ? -1 : 1);

@@ -59,9 +59,10 @@
     <section class="photos-section">
       <div class="section-heading">
         <h2 id="photos-title">全部照片</h2>
+        <button id="organize-toggle" class="ghost-btn hidden" type="button" aria-pressed="false">整理照片</button>
       </div>
 
-    <div id="selection-bar" class="toolbar hidden" role="region" aria-label="照片选择与下载">
+    <div id="selection-bar" class="toolbar hidden" role="region" aria-label="照片选择与整理">
       <div class="toolbar-summary">
         <label><input id="select-all" type="checkbox"> 全选本页</label>
         <span id="selected-count">已选 0 张</span>
@@ -69,11 +70,6 @@
       <div class="toolbar-actions">
         <button id="edit-location-selected" disabled>编辑地点</button>
         <button id="delete-selected" disabled>删除所选</button>
-      </div>
-      <div class="toolbar-download">
-        <label><input type="checkbox" id="format-original" checked> 原图</label>
-        <label><input type="checkbox" id="format-webp"> WebP 预览</label>
-        <label><input type="checkbox" id="format-jpeg"> 标准 JPEG</label>
         <button id="download-selected" disabled>下载所选</button>
       </div>
     </div>
@@ -109,6 +105,47 @@
       <p id="lightbox-title"></p>
       <p id="lightbox-caption"></p>
       <span id="lightbox-counter" class="lightbox-counter"></span>
+    </div>
+  </div>
+
+  <div id="download-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+    <div class="modal-card download-modal-card">
+      <div class="modal-header">
+        <h2 id="download-modal-title">下载照片</h2>
+        <button id="download-modal-close" class="modal-close" aria-label="关闭">×</button>
+      </div>
+      <p id="download-summary" class="hint"></p>
+      <fieldset class="download-formats">
+        <legend>选择下载格式</legend>
+        <label class="format-option">
+          <input type="checkbox" id="format-original" checked>
+          <span class="format-option-body">
+            <span class="format-option-title">原图</span>
+            <span class="format-option-desc">保留原始文件与画质，适合长期保存和备份。</span>
+          </span>
+        </label>
+        <label class="format-option">
+          <input type="checkbox" id="format-webp">
+          <span class="format-option-body">
+            <span class="format-option-title">WebP 浏览图</span>
+            <span class="format-option-desc">体积更小，适合分享；长边最长 2048px，旧照片没有 WebP 时使用原图。</span>
+          </span>
+        </label>
+        <label class="format-option">
+          <input type="checkbox" id="format-jpeg">
+          <span class="format-option-body">
+            <span class="format-option-title">标准 JPEG</span>
+            <span class="format-option-desc">兼容性更好，适合冲印和通用软件；CR2 原片会转换，其他照片使用原图。</span>
+          </span>
+        </label>
+      </fieldset>
+      <p class="hint">可以同时选择多种格式，下载后会打包为一个 ZIP 文件。</p>
+      <p id="download-error" class="error"></p>
+      <p id="download-status" class="hint hidden"></p>
+      <div class="modal-actions">
+        <button id="download-cancel-btn" class="secondary-btn" type="button">取消</button>
+        <button id="download-confirm-btn" type="button">下载 ZIP</button>
+      </div>
     </div>
   </div>
 

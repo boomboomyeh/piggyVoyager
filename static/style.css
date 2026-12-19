@@ -274,6 +274,17 @@ header button,
   color: var(--berry);
 }
 
+#organize-toggle[aria-pressed="true"] {
+  border-color: var(--berry);
+  background: var(--berry);
+  color: #fff;
+}
+
+#organize-toggle[aria-pressed="true"]:hover {
+  background: var(--berry-deep);
+  color: #fff;
+}
+
 .places-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -417,8 +428,7 @@ header button,
 }
 
 .toolbar-summary,
-.toolbar-actions,
-.toolbar-download {
+.toolbar-actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -426,11 +436,6 @@ header button,
 
 .toolbar-actions {
   gap: 8px;
-}
-
-.toolbar-download {
-  flex-wrap: wrap;
-  gap: 10px;
   margin-left: auto;
 }
 
@@ -445,6 +450,27 @@ header button,
 
 .toolbar button:hover {
   background: var(--berry-deep);
+}
+
+#edit-location-selected {
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+#edit-location-selected:hover {
+  background: var(--paper-deep);
+}
+
+#delete-selected {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--danger);
+}
+
+#delete-selected:hover {
+  border-color: var(--danger);
+  background: #fff;
 }
 
 .toolbar label {
@@ -480,6 +506,14 @@ header button,
 
 .card-actions > * {
   pointer-events: auto;
+}
+
+.photo-card .card-actions {
+  display: none;
+}
+
+#app-view.organize-mode .photo-card .card-actions {
+  display: flex;
 }
 
 .photo-select-hit {
@@ -782,6 +816,74 @@ body.lightbox-open {
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25);
 }
 
+.download-modal-card {
+  width: min(520px, 100%);
+}
+
+.download-formats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 0;
+  border: none;
+  margin: 0;
+}
+
+.download-formats legend {
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.format-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.format-option:has(input:checked) {
+  border-color: var(--berry);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px rgba(168, 50, 87, 0.1);
+}
+
+.format-option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--berry);
+  cursor: pointer;
+}
+
+.format-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.format-option-title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.format-option-desc {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+#download-status {
+  color: var(--teal);
+}
+
 .modal-header {
   display: flex;
   align-items: center;
@@ -801,6 +903,11 @@ body.lightbox-open {
   color: var(--muted);
   font-size: 26px;
   line-height: 1;
+}
+
+.modal-close:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .location-search-row {
@@ -993,7 +1100,7 @@ body.modal-open {
   }
 
   .photo-caption {
-    padding: 8px 10px 4px;
+    padding: 8px 10px 10px;
   }
 
   .photo-title {
@@ -1043,8 +1150,8 @@ body.modal-open {
     bottom: calc(10px + var(--safe-bottom));
     z-index: 35;
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 8px 8px;
+    grid-template-columns: 1fr;
+    gap: 8px;
     margin: 0;
     padding: 10px 12px;
     border-radius: 16px;
@@ -1054,21 +1161,22 @@ body.modal-open {
 
   .toolbar-summary {
     grid-column: 1;
+    justify-content: space-between;
     gap: 6px;
   }
 
   .toolbar-actions {
-    grid-column: 2;
+    grid-column: 1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+    margin-left: 0;
   }
 
-  .toolbar-download {
-    grid-column: 1 / -1;
-    justify-content: space-between;
-    gap: 6px 8px;
-    margin-left: 0;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
+  .toolbar-actions button {
+    width: 100%;
+    padding: 8px 6px;
+    font-size: 13px;
   }
 
   .toolbar label {
@@ -1076,13 +1184,8 @@ body.modal-open {
     font-size: 12.5px;
   }
 
-  .toolbar button {
-    padding: 8px 10px;
-    font-size: 13px;
-  }
-
   body.has-selection-bar .photos-section {
-    padding-bottom: calc(124px + var(--safe-bottom));
+    padding-bottom: calc(132px + var(--safe-bottom));
   }
 
   .pagination {
