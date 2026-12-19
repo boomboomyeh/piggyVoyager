@@ -2,8 +2,16 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#A83257">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PiggyVoyager">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>PiggyVoyager</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -12,12 +20,12 @@
       <h1>🐷 PiggyVoyager</h1>
       <p class="subtitle">只属于我们的小相册</p>
       <div id="password-step">
-        <input id="password" type="password" placeholder="输入我们的暗号" autocomplete="current-password">
+        <input id="password" type="password" placeholder="输入我们的暗号" autocomplete="current-password" aria-label="相册口令">
         <button id="login-btn">进入</button>
       </div>
       <div id="totp-step" class="hidden">
         <p class="subtitle">请输入身份验证器中的 6 位验证码</p>
-        <input id="totp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码">
+        <input id="totp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" aria-label="6 位验证码">
         <button id="totp-btn">验证</button>
         <button id="totp-back-btn" class="secondary-link">返回输入口令</button>
       </div>
@@ -29,7 +37,7 @@
     <header>
       <h1>🐷 PiggyVoyager</h1>
       <div class="search-bar">
-        <input id="search-input" type="text" placeholder="搜索地点、城市、备注、标签...">
+        <input id="search-input" type="text" placeholder="搜索地点、城市、备注、标签..." aria-label="搜索地点、城市、备注、标签">
         <button id="search-btn">搜索</button>
       </div>
       <button id="upload-btn">上传照片</button>

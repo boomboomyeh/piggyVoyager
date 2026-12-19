@@ -40,7 +40,8 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 - 🗺️ **旅行足迹首页**：按地点聚合照片，展示地点封面、照片数量与时间范围，点击地点即可查看该地照片流；未标记地点单独归档
 - 🔍 **搜索与整理**：关键词搜索同时匹配地点、备注、标签与文件名（后端接口还支持 `location` / `unplaced` / `start` / `end` / `format` 查询）
 - 📍 **地理信息**：上传后自动读取 iPhone/JPEG/HEIC EXIF GPS 并静默回填坐标与地点；上传后可单张或批量通过地图弹窗编辑地点（地图点选/拖拽、地址搜索、手动文本/经纬度降级、清除地点）
-- 🧸 **温馨可爱的前端**：温暖治愈的视觉风格
+- 🧸 **温馨可爱的前端**：旅行手账/明信片视觉方向，暖纸色、墨色与莓红主色
+- 📱 **主屏幕 Web App**：支持 iPhone Safari 添加到主屏幕，以独立 standalone 窗口打开，配备应用图标与主题色
 
 > 访问地址：生产 https://piggyvoyager.app ｜ 测试 https://test.piggyvoyager.app
 
@@ -125,4 +126,4 @@ pytest
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10/M12/M13 已在测试环境部署验证；M14 前端叙事、iOS 适配与 PWA 开发中，14.1 已完成）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8/M9/M10/M12/M13 已在测试环境部署验证；M14 前端叙事、iOS 适配与 PWA 开发中，14.1–14.2 已完成）
