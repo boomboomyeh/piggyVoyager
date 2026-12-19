@@ -20,6 +20,9 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
+# HTTP client loggers include request URLs (API keys / signed URLs) at INFO/DEBUG.
+for _logger_name in ("httpx", "httpcore", "urllib3", "botocore"):
+    logging.getLogger(_logger_name).setLevel(logging.WARNING)
 
 
 def create_app() -> FastAPI:
