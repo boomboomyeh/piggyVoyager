@@ -12,7 +12,7 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`docs/m17-complete`（PR #19：M17 完成状态文档同步 + M18 体验修复与收藏）
+- 当前开发分支：`feat/splash-prefetch-instant-ui`（M19 首屏预取与即时交互优化）
 - 最近发布：M8–M16 已合并 `develop` 并部署测试环境验证；M17 已合并 `develop`（2026-12-20，PR #18），CD Test 已触发部署；`main` 仍为 `18c5b89`（M7），后续择机发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
@@ -21,7 +21,7 @@
 - M16 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——默认足迹总览、清新配色与自托管字体（站酷快乐体 + Nunito）、按缩放级别聚合/拆分（世界视角聚合为「2 个足迹」、放大后拆分为独立图钉、点击聚合放大拆分）、图钉随缩放尺寸变化（56px → 74px → 84px）、明信片图钉/叠放/胶带/角标、选中同步、地图不可用兜底，无横向溢出与控制台异常
 - M17 本地验证：Playwright + mock API 验证通过——全部回忆分页拉取/单地点切换、开屏动画时长与跳过、欢迎明信片桌面/移动端布局、单只桌宠漫游/点击/拖拽/移动端隐藏/reduced-motion；图标尺寸校验与资源替换完成
 - 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 的 iPhone Safari 真机「添加到主屏幕」/standalone/安全区仍待人工确认（清单见 `docs/deploy.md` 5.5）
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 176 passed）、`npx tsc --noEmit`、`node --check static/*.js`
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 183 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）、`pyotp==2.12.5`（TOTP）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
 
@@ -49,6 +49,7 @@
 | M16 | 清新视觉与足迹总览优化：配色/字体、默认总览、缩放聚合、明信片图钉 | ✅ 已完成 | PR #17 合并 `develop`（`0f51991`）并部署测试环境验证；见「M16」章节 |
 | M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | ✅ 已完成 | 2026-12-20 经 PR #18 rebase 合并 `develop`（`a2671a3`）；17.1–17.4 全部完成，CD Test 已触发；见「M17」章节 |
 | M18 | 体验修复与收藏：品牌图标统一、欢迎开屏按钮、全部回忆卡片对齐、信息编辑、收藏与展示优先 | ✅ 已完成 | 随 PR #19 合并 `develop`；含 18.1–18.5；见「M18」章节 |
+| M19 | 首屏预取与即时交互：开屏/首页数据复用、关键图片预取、收藏与编辑乐观更新 | ✅ 已完成 | 分支 `feat/splash-prefetch-instant-ui`；含 19.1–19.3；见「M19」章节 |
 
 ---
 
@@ -329,6 +330,21 @@
 - 后端：`Photo.favorite` 默认 `false` 兼容旧索引；`SearchQuery.favorite` 与 `GET /api/photos?favorite=true|false`；`PATCH /api/photos/{id}` 支持地点/备注/标签/收藏部分更新（省略字段不变，显式清空地点需同时传 `location=null`、`geo=null`、`source=null`）；新增 `PATCH /api/photos/batch-favorite`；地点封面优先选择收藏照片。
 - 前端：登录页与顶栏使用品牌图标；欢迎开屏等待图片预加载完成并显示手动进入按钮，收藏照片优先入卡；全部足迹卡片等宽；「编辑信息」弹窗新增备注/标签；照片卡片与灯箱收藏按钮、多选批量收藏/取消收藏；单地点明信片回放收藏优先；「全部回忆」仍按 `created_at` 升序。
 - 验证：后端测试 183 passed；Playwright + mock API 验证登录/会话恢复、开屏按钮与图片加载、收藏优先、卡片尺寸、信息编辑、批量收藏与移动端布局。
+
+---
+
+## M19 首屏预取与即时交互（已完成，分支 `feat/splash-prefetch-instant-ui`）
+
+| # | 任务 | 状态 |
+|---|------|------|
+| 19.1 | 开屏与首页数据复用：欢迎开屏不足 3 张收藏时复用首页照片结果，避免重复请求 | ✅ 已完成 |
+| 19.2 | 关键图片预取与会话恢复提前加载：前 4 个地点封面 + 首页前 8 张缩略图；`/api/session` 成功后立即在登录前过渡下方启动首页加载 | ✅ 已完成 |
+| 19.3 | 收藏/编辑乐观更新：局部 DOM 更新、失败回滚、后台防抖刷新 `/api/places`，不再全量重绘照片网格 | ✅ 已完成 |
+
+**执行情况**：
+- `startHomeLoad()` 统一启动 `/api/places` 与照片第一页；`prefetchHomeCriticalImages()` 预加载关键图片并保持引用；`checkSession()` 认证成功后通过 `showApp({ hideSplash: false })` 在过渡期间提前启动首页加载。
+- 收藏（单张/批量）、编辑信息、批量改地点均在提交前立即更新本地照片状态与对应卡片/灯箱 DOM；请求失败回滚并 toast 提示；成功后 250ms 防抖静默刷新地点汇总，不再 `await loadPhotos(...)`。
+- 本地 Playwright + mock API（PATCH 人为延迟 600ms）验证：点击收藏 1ms 内更新且卡片/图片 DOM 节点复用，编辑信息立即关闭弹窗并更新备注，失败时正确回滚；会话恢复在 720ms 过渡期间已发起首页数据请求。
 
 ---
 
