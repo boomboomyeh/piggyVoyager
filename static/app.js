@@ -1867,6 +1867,7 @@ function renderPhotos(photos) {
       media.classList.add("failed");
     } else if (photo.thumb_url) {
       const img = document.createElement("img");
+      img.className = "photo-media-image";
       img.src = photo.thumb_url;
       img.alt = photo.caption || photo.location || photo.filename;
       img.loading = "lazy";
@@ -2018,7 +2019,7 @@ function updatePhotoCard(photo) {
   }
   const favoriteButton = card.querySelector(".favorite-toggle");
   if (favoriteButton) updateFavoriteButton(favoriteButton, photo);
-  const image = card.querySelector("img");
+  const image = card.querySelector(".photo-media-image");
   if (image) image.alt = photo.caption || photo.location || photo.filename;
   const openButton = card.querySelector(".photo-open");
   if (openButton) {
