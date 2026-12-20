@@ -56,7 +56,7 @@
     <header>
       <h1 class="brand-title"><img class="brand-icon" src="/icons/icon-192.png" width="30" height="30" alt=""><span>PiggyVoyager</span></h1>
       <div class="search-bar">
-        <input id="search-input" type="text" placeholder="搜索地点、城市、备注、标签..." aria-label="搜索地点、城市、备注、标签">
+        <input id="search-input" type="text" placeholder="搜索地点、城市、碎碎念、心情..." aria-label="搜索地点、城市、碎碎念、心情">
         <button id="search-btn">搜索</button>
       </div>
       <button id="upload-btn">上传照片</button>
@@ -169,12 +169,13 @@
         <p id="file-selection" class="hint">可一次选择多张照片，自动分批上传。</p>
       </div>
       <div class="upload-fields">
-        <label>标签
-          <input id="tags" type="text" placeholder="如：东京, 樱花, 2026">
+        <label>碎碎念
+          <input id="caption" type="text" maxlength="500" placeholder="写点这次旅途的碎碎念…">
         </label>
-        <label>想说的话
-          <input id="caption" type="text" placeholder="给这组照片写一句备注">
-        </label>
+        <div class="mood-field">
+          <span class="field-label">心情</span>
+          <div id="upload-mood-picker" class="mood-picker"></div>
+        </div>
       </div>
       <p class="hint upload-gps-hint">带 GPS 的照片会自动记录地点，上传后也可以修改。</p>
       <p id="upload-error" class="error hidden"></p>
@@ -262,12 +263,13 @@
       <div class="modal-body">
         <p id="location-modal-hint" class="hint"></p>
         <div id="photo-edit-fields" class="edit-meta-fields">
-          <label>备注
-            <textarea id="photo-edit-caption" rows="2" maxlength="500" placeholder="给这张照片写一句备注"></textarea>
+          <label>碎碎念
+            <textarea id="photo-edit-caption" rows="2" maxlength="500" placeholder="写下此刻的碎碎念…"></textarea>
           </label>
-          <label>标签
-            <input id="photo-edit-tags" type="text" placeholder="如：东京, 樱花, 2026">
-          </label>
+          <div class="mood-field">
+            <span class="field-label">心情</span>
+            <div id="edit-mood-picker" class="mood-picker"></div>
+          </div>
         </div>
         <div class="location-search-row">
           <input id="location-search-input" type="text" placeholder="搜索地址，例如：东京塔">

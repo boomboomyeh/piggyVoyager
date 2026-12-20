@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="心动">
+  <circle cx="48" cy="48" r="43" fill="#f4b7b9" stroke="#6b4549" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#6b4549" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M35 46 C31 40 24 38 24 32 C24 27 30 25 35 30 C40 25 46 27 46 32 C46 38 39 40 35 46 Z" fill="#e06f7c" stroke="#6b4549" stroke-width="2.6"/>
+<path d="M61 46 C57 40 50 38 50 32 C50 27 56 25 61 30 C66 25 72 27 72 32 C72 38 65 40 61 46 Z" fill="#e06f7c" stroke="#6b4549" stroke-width="2.6"/>
+<path d="M39 58 Q48 65 57 58"/>
+  </g>
+</svg>

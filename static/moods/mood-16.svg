@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="生气">
+  <circle cx="48" cy="48" r="43" fill="#c98f7f" stroke="#5b332a" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#5b332a" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M25 31 L40 38"/>
+<path d="M71 31 L56 38"/>
+<circle cx="35" cy="42" r="3.4" fill="#5b332a" stroke="none"/>
+<circle cx="61" cy="42" r="3.4" fill="#5b332a" stroke="none"/>
+<path d="M39 63 Q48 55 57 63"/>
+<path d="M20 20 L15 23"/>
+<path d="M76 20 L81 23"/>
+  </g>
+</svg>

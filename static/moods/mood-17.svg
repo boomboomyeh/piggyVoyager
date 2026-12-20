@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="委屈">
+  <circle cx="48" cy="48" r="43" fill="#f0b9c4" stroke="#6b4650" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#6b4650" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="35" cy="42" r="5.2" fill="#fff" fill-opacity="0.6"/>
+<circle cx="61" cy="42" r="5.2" fill="#fff" fill-opacity="0.6"/>
+<circle cx="35" cy="43" r="2.8" fill="#6b4650" stroke="none"/>
+<circle cx="61" cy="43" r="2.8" fill="#6b4650" stroke="none"/>
+<path d="M39 61 Q43 57 48 61 Q53 65 57 61"/>
+<path d="M25 52 Q22 57 25 59 Q28 57 25 52 Z" fill="#dceefa" stroke="#6b4650" stroke-width="2.2"/>
+  </g>
+</svg>
