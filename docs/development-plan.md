@@ -380,6 +380,7 @@
 - 卡片心情：在碎碎念下方显示 `photo-mood-row`（22px 心情图标 + 名称），自定义心情使用 `mood-custom.svg`；编辑保存后局部即时更新。
 - 预设「焦躁」改为「焦虑」，同步更新 SVG `aria-label`。
 - 本地 Playwright + mock API 验证：桌面/移动端搜索结果完整可见并可点击回填；SVG 心形使用主题色；卡片心情展示与保存后即时更新正常。
+- 卡片心情图标尺寸修复：主图样式由 `.photo-card img` 收窄为 `.photo-card .photo-media-image`，避免 100% 宽度规则覆盖 `.photo-card .photo-mood-icon`（22px / 移动端 20px）；同步将 JS 图片更新选择器改为 `.photo-media-image`。
 
 ---
 

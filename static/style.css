@@ -1920,7 +1920,7 @@ header button,
   cursor: zoom-in;
 }
 
-.photo-card img {
+.photo-card .photo-media-image {
   width: 100%;
   height: auto;
   aspect-ratio: 4 / 3;
@@ -1973,11 +1973,13 @@ header button,
   line-height: 1.3;
 }
 
-.photo-mood-icon {
+.photo-card .photo-mood-icon {
   display: block;
   flex: none;
   width: 22px;
   height: 22px;
+  aspect-ratio: 1;
+  object-fit: contain;
 }
 
 .photo-mood-name {
@@ -2940,7 +2942,7 @@ body.modal-open {
     font-size: 11px;
   }
 
-  .photo-mood-icon {
+  .photo-card .photo-mood-icon {
     width: 20px;
     height: 20px;
   }
