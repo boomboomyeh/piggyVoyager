@@ -27,9 +27,19 @@ declare global {
   }
 }
 
+const ENV_FINGERPRINT_KEY = "container-env-fingerprint";
+
+async function sha256Hex(value: string): Promise<string> {
+  const encoded = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", encoded);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export class PiggyVoyagerContainer extends Container {
   defaultPort = 8080;
   sleepAfter = "10m";
+
+  private envCheck: Promise<void> | null = null;
 
   constructor(ctx: DurableObjectState<{}>, env: Cloudflare.Env) {
     super(ctx, env);
@@ -50,6 +60,33 @@ export class PiggyVoyagerContainer extends Container {
       geocodingKeyConfigured: Boolean(env.GOOGLE_GEOCODING_API_KEY),
       totpConfigured: Boolean(env.TOTP_SECRET),
     });
+  }
+
+  private async syncContainerWithEnv(): Promise<void> {
+    const envEntries = Object.entries(this.envVars ?? {}).sort(([left], [right]) =>
+      left.localeCompare(right),
+    );
+    const fingerprint = await sha256Hex(JSON.stringify(envEntries));
+    const stored = await this.ctx.storage.get<string>(ENV_FINGERPRINT_KEY);
+    if (stored === fingerprint) {
+      return;
+    }
+    if (this.ctx.container?.running) {
+      console.log("PiggyVoyagerContainer env changed; restarting container");
+      await this.destroy();
+    }
+    await this.ctx.storage.put(ENV_FINGERPRINT_KEY, fingerprint);
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    try {
+      this.envCheck ??= this.syncContainerWithEnv();
+      await this.envCheck;
+    } catch (error) {
+      this.envCheck = null;
+      throw error;
+    }
+    return await super.fetch(request);
   }
 }
 
