@@ -34,7 +34,7 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 照片区默认只展示缩略图与地点/日期/备注层级；点击「整理照片」进入整理模式后才显示勾选与批量操作
 - 下载格式仅在下载弹窗中选择；上传面板展示已选摘要、批次进度与错误反馈，支持 HEIC/HEIF MIME
 - 手机端地点弹窗为底部抽屉 + 固定操作栏，适配 iOS Safe Area；全局 toast 反馈上传/删除/下载/地点保存结果
-- 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest`、`/icons/` 与 `/fonts/`
+- 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest`、`/icons/`、`/fonts/` 与 `/mascots/`
 
 **M15 / M16 足迹总览与清新视觉**：
 - 地点仍按规范化后的地点文本精确聚合（非文本相似度、非坐标聚类）；坐标用于组内平均定位
@@ -45,6 +45,11 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 选中足迹展示明信片式详情：该地点照片约每 3 秒缓慢回放（hover/focus/减少动态效果时暂停），显示地点、日期、数量与照片备注；「查看这 N 张照片」切回卡片视图并筛选照片流；足迹列表顶部「全部回忆」可随时切回全局回放
 - 视觉：清新卡通风配色（雾青文字、奶油蓝主色、草地绿/奶油黄/腮红粉浅底、蜜桃珊瑚强调）；中文用自托管站酷快乐体，数字/日期/英文用 Nunito；字体与 OFL 许可位于 `static/fonts/`，Worker 放行 `/fonts/`
 - 无新增后端接口：复用 `GET /api/places` 与 `GET /api/photos?location=...`；地图 Key 未配置或加载失败时降级为统计 + 足迹列表 + 详情
+
+**M17 前端交互优化**：
+- 开屏过渡：每次页面进入先显示约 0.72 秒的固定开场动画（`static/mascots/IMG_3992.gif`），与 `/api/session` 校验并行执行，结束后自动进入登录表单或应用；支持点击/按键跳过，`prefers-reduced-motion` 时缩短并关闭动画。
+- 登录成功或会话恢复后显示约 2 秒的欢迎开屏：标题「世界很大，我们的小小足迹。」+ 2–3 张随机明信片照片（当前从 `/api/photos?limit=100` 随机选取，后续可改为最新照片）；无照片时显示空状态文案；同样支持跳过与减少动态效果。
+- 桌宠与开屏所需的 GIF 资源统一放在 `static/mascots/`，由 Worker 白名单放行 `/mascots/`。
 
 **暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
 
@@ -181,7 +186,7 @@ piggyVoyager/
 │       ├── r2_metadata_repository.py    # MetadataRepositoryProtocol 实现
 │       ├── cookie_auth.py               # AuthProtocol 实现
 │       └── pillow_image_converter.py    # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
-├── static/                              # index.html / app.js / zip.js / style.css / manifest.webmanifest / icons/ / fonts/
+├── static/                              # index.html / app.js / zip.js / style.css / manifest.webmanifest / icons/ / fonts/ / mascots/
 ├── tests/                               # 单元测试
 ├── docs/
 │   ├── design.md                        # 本文档

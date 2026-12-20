@@ -10,6 +10,9 @@ const DEFAULT_MAP_ZOOM = 2;
 const OVERVIEW_SLIDE_INTERVAL_MS = 3000;
 const OVERVIEW_DOT_LIMIT = 12;
 const OVERVIEW_ALL_KEY = "__all_memories__";
+const LOGIN_SPLASH_MIN_MS = 720;
+const WELCOME_SPLASH_MS = 2000;
+const SPLASH_EXIT_MS = 260;
 const OVERVIEW_MAP_STYLES = [
   { elementType: "geometry", stylers: [{ color: "#f5fbfd" }] },
   { elementType: "labels.text.fill", stylers: [{ color: "#5a6e70" }] },
@@ -61,6 +64,11 @@ let uploadBusy = false;
 let toastTimer = null;
 let mapsConfigPromise = null;
 let mapsLoadPromise = null;
+let splashMode = null;
+let splashAdvance = null;
+let splashHideTimer = null;
+let welcomeSplashTimer = null;
+let welcomeSplashToken = 0;
 const selectedIds = new Set();
 const locationEditor = {
   ids: [],
@@ -79,7 +87,7 @@ async function api(path, options = {}) {
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     const message = (body && body.error && body.error.message) || "请求失败";
-    if (res.status === 401 && !path.startsWith("/api/login")) {
+    if (res.status === 401 && !path.startsWith("/api/login") && path !== "/api/session") {
       showLogin();
     }
     throw new Error(message);
@@ -124,6 +132,143 @@ function prefersReducedMotion() {
   return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
+function splashDuration(ms, reducedMs = 300) {
+  return prefersReducedMotion() ? Math.min(ms, reducedMs) : ms;
+}
+
+function setSplashMode(mode) {
+  if (splashHideTimer) {
+    clearTimeout(splashHideTimer);
+    splashHideTimer = null;
+  }
+  splashMode = mode;
+  const screen = $("splash-screen");
+  document.body.classList.add("splash-active");
+  screen.classList.remove("hidden", "splash-leaving");
+  screen.setAttribute("aria-hidden", "false");
+  $("login-splash").classList.toggle("hidden", mode !== "login");
+  $("welcome-splash").classList.toggle("hidden", mode !== "welcome");
+}
+
+function waitSplashAdvance(ms) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (splashAdvance === finish) splashAdvance = null;
+      resolve();
+    };
+    const timer = setTimeout(finish, splashDuration(ms, 240));
+    splashAdvance = finish;
+  });
+}
+
+function hideSplash() {
+  const screen = $("splash-screen");
+  splashMode = null;
+  splashAdvance = null;
+  if (screen.classList.contains("hidden")) {
+    document.body.classList.remove("splash-active");
+    return;
+  }
+  if (splashHideTimer) clearTimeout(splashHideTimer);
+  screen.classList.add("splash-leaving");
+  screen.setAttribute("aria-hidden", "true");
+  splashHideTimer = setTimeout(() => {
+    splashHideTimer = null;
+    screen.classList.add("hidden");
+    screen.classList.remove("splash-leaving");
+    document.body.classList.remove("splash-active");
+  }, splashDuration(SPLASH_EXIT_MS, 20));
+}
+
+function skipSplash() {
+  if (splashAdvance) splashAdvance();
+}
+
+function finishWelcomeSplash() {
+  welcomeSplashToken += 1;
+  if (welcomeSplashTimer) {
+    clearTimeout(welcomeSplashTimer);
+    welcomeSplashTimer = null;
+  }
+  splashAdvance = null;
+  hideSplash();
+}
+
+async function fetchWelcomeSplashPhotos() {
+  try {
+    const photos = (await api("/api/photos?limit=100&offset=0")) || [];
+    const previewable = photos.filter((photo) => photo.thumb_url || photo.display_url);
+    for (let i = previewable.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [previewable[i], previewable[j]] = [previewable[j], previewable[i]];
+    }
+    return previewable.slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
+function renderWelcomeSplashPhotos(photos) {
+  const container = $("welcome-splash-photos");
+  container.innerHTML = "";
+  const note = $("welcome-splash-note");
+  if (!photos.length) {
+    container.classList.add("hidden");
+    note.textContent = "相册里还没有照片，先去记录第一段旅途吧。";
+    return;
+  }
+  container.classList.remove("hidden");
+  note.textContent = "正在翻开我们的相册…";
+  for (const photo of photos) {
+    const card = document.createElement("figure");
+    card.className = "splash-postcard";
+    const image = document.createElement("img");
+    image.src = photo.display_url || photo.thumb_url;
+    image.alt = "";
+    card.appendChild(image);
+    const caption = document.createElement("figcaption");
+    caption.className = "splash-postcard-caption";
+    const captionText = photo.caption || photo.location || "我们的旅行回忆";
+    const text = document.createElement("span");
+    text.className = "splash-postcard-text";
+    text.textContent = captionText;
+    caption.appendChild(text);
+    const location = photo.location && photo.location !== captionText ? photo.location : "";
+    const metaText = [location, formatPhotoDate(photo.created_at)].filter(Boolean).join(" · ");
+    if (metaText) {
+      const meta = document.createElement("span");
+      meta.className = "splash-postcard-meta";
+      meta.textContent = metaText;
+      caption.appendChild(meta);
+    }
+    card.appendChild(caption);
+    container.appendChild(card);
+  }
+}
+
+function showWelcomeSplash() {
+  const token = ++welcomeSplashToken;
+  if (welcomeSplashTimer) clearTimeout(welcomeSplashTimer);
+  setSplashMode("welcome");
+  const photos = $("welcome-splash-photos");
+  photos.innerHTML = "";
+  photos.classList.add("hidden");
+  $("welcome-splash-note").textContent = "正在翻开我们的相册…";
+  splashAdvance = finishWelcomeSplash;
+  welcomeSplashTimer = setTimeout(() => {
+    welcomeSplashTimer = null;
+    if (token === welcomeSplashToken) finishWelcomeSplash();
+  }, splashDuration(WELCOME_SPLASH_MS, 500));
+  fetchWelcomeSplashPhotos().then((items) => {
+    if (token !== welcomeSplashToken || splashMode !== "welcome") return;
+    renderWelcomeSplashPhotos(items);
+  });
+}
+
 function ensureRuntimeConfig() {
   if (!mapsConfigPromise) {
     mapsConfigPromise = api("/api/config")
@@ -141,6 +286,7 @@ function clearPoll() {
 }
 
 function showLogin() {
+  if (splashMode === "welcome") finishWelcomeSplash();
   clearPoll();
   closeLightbox();
   closeLocationModal();
@@ -193,13 +339,18 @@ function showTotpStep() {
   $("totp-code").focus();
 }
 
-function showApp() {
+function showApp(options = {}) {
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
   activePlace = null;
   ensureRuntimeConfig();
   loadPlaces();
   loadPhotos(0);
+  if (options.welcomeSplash) {
+    showWelcomeSplash();
+  } else {
+    hideSplash();
+  }
 }
 
 async function login() {
@@ -215,7 +366,7 @@ async function login() {
       showTotpStep();
       return;
     }
-    showApp();
+    showApp({ welcomeSplash: true });
   } catch (err) {
     $("login-error").textContent = err.message;
   }
@@ -235,7 +386,7 @@ async function verifyTotp() {
       body: JSON.stringify({ code }),
     });
     $("totp-code").value = "";
-    showApp();
+    showApp({ welcomeSplash: true });
   } catch (err) {
     $("login-error").textContent = err.message;
   }
@@ -2317,12 +2468,31 @@ document.addEventListener("keydown", (event) => {
 });
 
 async function checkSession() {
-  try {
-    await api("/api/session");
-    showApp();
-  } catch {
-    showLogin();
+  setSplashMode("login");
+  const [authenticated] = await Promise.all([
+    api("/api/session")
+      .then(() => true)
+      .catch(() => false),
+    waitSplashAdvance(LOGIN_SPLASH_MIN_MS),
+  ]);
+  if (authenticated) {
+    showApp({ welcomeSplash: true });
+    return;
   }
+  showLogin();
+  hideSplash();
 }
+
+$("splash-screen").addEventListener("click", skipSplash);
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (!splashMode) return;
+    if (event.key !== "Escape" && event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    skipSplash();
+  },
+  { capture: true },
+);
 
 checkSession();

@@ -12,7 +12,7 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/created-at-timestamps`（M17 时间戳统一与前端交互优化开发中；17.1 时间戳统一、17.2 全部回忆已完成；M16 已合并 `develop` 并在测试环境上线）
+- 当前开发分支：`feat/created-at-timestamps`（M17 时间戳统一与前端交互优化开发中；17.1 时间戳统一、17.2 全部回忆、17.3 开屏动画已完成；M16 已合并 `develop` 并在测试环境上线）
 - 最近发布：M8/M9/M10/M12/M13/M14/M15 已合并 `develop` 并部署测试环境；`main` 仍为 `18c5b89`（M7），后续择机发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
@@ -20,7 +20,7 @@
 - M15 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——统计（地点/照片/时间跨度/未标记）、地图照片图钉、全部足迹列表、选中足迹明信片慢速回放（自动切换/圆点）、「查看这组照片」筛选、地图不可用列表兜底、卡片/总览来回切换，无横向溢出与控制台异常
 - M16 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——默认足迹总览、清新配色与自托管字体（站酷快乐体 + Nunito）、按缩放级别聚合/拆分（世界视角聚合为「2 个足迹」、放大后拆分为独立图钉、点击聚合放大拆分）、图钉随缩放尺寸变化（56px → 74px → 84px）、明信片图钉/叠放/胶带/角标、选中同步、地图不可用兜底，无横向溢出与控制台异常
 - 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 的 iPhone Safari 真机「添加到主屏幕」/standalone/安全区仍待人工确认（清单见 `docs/deploy.md` 5.5）
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 177 passed）、`npx tsc --noEmit`、`node --check static/*.js`
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 176 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）、`pyotp==2.12.5`（TOTP）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
 
@@ -46,7 +46,7 @@
 | M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | ✅ 已完成 | PR #15 合并 `develop`（`ca21310`）并部署测试环境验证；iPhone 真机 PWA 确认清单见 `docs/deploy.md` 5.5 |
 | M15 | 足迹总览：地图照片图钉、统计与选中足迹明信片回放 | ✅ 已完成 | PR #16 合并 `develop`（`9da1333`）并部署测试环境验证；见「M15」章节 |
 | M16 | 清新视觉与足迹总览优化：配色/字体、默认总览、缩放聚合、明信片图钉 | ✅ 已完成 | PR #17 合并 `develop`（`0f51991`）并部署测试环境验证；见「M16」章节 |
-| M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | 🔄 开发中 | 分支 `feat/created-at-timestamps`；17.1 时间戳统一、17.2 全部回忆已完成；见「M17」章节 |
+| M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | 🔄 开发中 | 分支 `feat/created-at-timestamps`；17.1 时间戳统一、17.2 全部回忆、17.3 开屏动画已完成；见「M17」章节 |
 
 ---
 
@@ -243,7 +243,7 @@
 
 验证记录（2026-12-19）：
 
-- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（177 passed）、`npx tsc --noEmit`、`node --check static/app.js`、`node --check static/zip.js` 全部通过
+- 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（176 passed）、`npx tsc --noEmit`、`node --check static/app.js`、`node --check static/zip.js` 全部通过
 - PWA/静态校验：manifest 为 standalone、`start_url`/`scope` 为 `/`、主题色 `#A83257`；icons 尺寸 192/512/180/32 校验通过；HTML 包含 `viewport-fit=cover`、`theme-color`、apple meta、manifest/apple-touch-icon、HEIC MIME accept；静态请求 `/manifest.webmanifest` 返回 `application/manifest+json`，图标与静态资源均返回 200 且带安全头
 - 页面渲染（Headless Chrome，390×844 移动视口与 1440×1000 桌面视口）：无横向溢出与控制台异常；旅行足迹首页、两列照片网格、整理模式与吸底选择栏、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏均通过布局/可见性检查
 - 待人工确认：部署测试环境后，用 iPhone Safari 打开 `https://test.piggyvoyager.app`，「分享 → 添加到主屏幕」确认主屏幕图标、standalone 窗口与安全区展示
@@ -289,7 +289,7 @@
 |---|------|------|
 | 17.1 | 时间戳统一：移除 `taken_at`，排序/搜索/地点摘要/前端展示统一 `created_at`，更新测试与文档 | ✅ 已完成 |
 | 17.2 | 全部回忆：未选足迹默认顺序播放全部照片 | ✅ 已完成 |
-| 17.3 | 开屏动画：登录前短过渡 + 登录后最新照片 | ⏳ 待办 |
+| 17.3 | 开屏动画：登录前短过渡 + 登录后最新照片 | ✅ 已完成 |
 | 17.4 | 桌宠：单只自由走动与互动，移动端隐藏 | ⏳ 待办 |
 
 **17.2 执行情况**：
@@ -297,6 +297,13 @@
 - 详情显示整体时间跨度、总照片数与「查看全部照片」；全部回忆长列表超过 12 张时用 `当前 / 总数` 进度替代圆点，避免渲染大量圆点。
 - 足迹列表顶部新增「全部回忆」入口，选中足迹后仍可随时切回；切换/刷新时保留当前照片位置；「查看全部照片」进入卡片视图并展示全量照片。
 - 本地通过 Node 语法检查、TypeScript 类型检查与 Playwright + mock API 验证（105 张跨 2 地点、分页拉取、全部回忆/单地点切换、进度与圆点切换、查看全部照片）。
+
+**17.3 执行情况**：
+- 登录前开屏使用 `static/mascots/IMG_3992.gif`（约 0.72s），与 `/api/session` 并行，结束后按登录态进入登录表单或应用；每次页面加载都会播放，点击/按键可跳过。
+- 登录成功或会话恢复后显示欢迎开屏：标题「世界很大，我们的小小足迹。」+ 最多 3 张随机明信片照片（当前先随机选取，暂未按最新时间排序）；无照片时显示提示文案；约 2s 后自动退场，可点击/按键跳过。
+- 支持 `prefers-reduced-motion`：缩短停留时间并关闭开屏动画；开屏期间锁定页面滚动。
+- Worker 路径白名单新增 `/mascots/`；复制 `assets/IMG_3992.gif` 到 `static/mascots/`。
+- 本地 Playwright + mock API 验证：登录前开屏时长/跳过、登录后随机明信片、会话恢复流程、桌面/移动端布局、reduced-motion 行为。
 
 ---
 
