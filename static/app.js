@@ -13,6 +13,28 @@ const OVERVIEW_ALL_KEY = "__all_memories__";
 const LOGIN_SPLASH_MIN_MS = 720;
 const WELCOME_SPLASH_MS = 2000;
 const SPLASH_EXIT_MS = 260;
+const PET_SIZE = 92;
+const PET_MARGIN = 16;
+const PET_TOP_MIN = 46;
+const PET_BASE_GIF = "/mascots/IMG_3975.gif";
+const PET_REACTION_GIFS = [
+  "/mascots/IMG_3976.gif",
+  "/mascots/IMG_3987.gif",
+  "/mascots/IMG_3992.gif",
+  "/mascots/IMG_3982.gif",
+  "/mascots/IMG_3989.gif",
+];
+const PET_PHRASES = [
+  "粗去玩咯！",
+  "今天去哪呀？",
+  "拍张照嘛～",
+  "贴贴！",
+  "下一站出发！",
+  "就你？",
+  "抱一下～",
+  "看镜头！",
+];
+const PET_HIDDEN_QUERY = "(max-width: 760px), (hover: none) and (pointer: coarse)";
 const OVERVIEW_MAP_STYLES = [
   { elementType: "geometry", stylers: [{ color: "#f5fbfd" }] },
   { elementType: "labels.text.fill", stylers: [{ color: "#5a6e70" }] },
@@ -69,6 +91,27 @@ let splashAdvance = null;
 let splashHideTimer = null;
 let welcomeSplashTimer = null;
 let welcomeSplashToken = 0;
+const desktopPetState = {
+  el: $("desktop-pet"),
+  image: $("desktop-pet-image"),
+  bubble: $("desktop-pet-bubble"),
+  active: false,
+  placed: false,
+  preloaded: false,
+  dragging: false,
+  x: 0,
+  y: 0,
+  offsetX: 0,
+  offsetY: 0,
+  downX: 0,
+  downY: 0,
+  moveTimer: null,
+  reactionTimer: null,
+  speechTimer: null,
+  heartTimer: null,
+  preloadTimer: null,
+};
+const petHiddenQuery = window.matchMedia ? window.matchMedia(PET_HIDDEN_QUERY) : null;
 const selectedIds = new Set();
 const locationEditor = {
   ids: [],
@@ -269,6 +312,216 @@ function showWelcomeSplash() {
   });
 }
 
+function clampPetPosition(x, y) {
+  const maxX = Math.max(PET_MARGIN, window.innerWidth - PET_SIZE - PET_MARGIN);
+  const maxY = Math.max(PET_TOP_MIN, window.innerHeight - PET_SIZE - PET_MARGIN);
+  return {
+    x: Math.min(Math.max(PET_MARGIN, x), maxX),
+    y: Math.min(Math.max(PET_TOP_MIN, y), maxY),
+  };
+}
+
+function setPetGif(src) {
+  const pet = desktopPetState;
+  if (pet.image.getAttribute("src") === src) return;
+  pet.image.src = src;
+}
+
+function preloadPetReactions() {
+  for (const src of PET_REACTION_GIFS) {
+    const image = new Image();
+    image.src = src;
+  }
+}
+
+function schedulePetMove(delay = 0) {
+  const pet = desktopPetState;
+  clearTimeout(pet.moveTimer);
+  pet.moveTimer = null;
+  if (!pet.active || petHiddenQuery?.matches || prefersReducedMotion()) return;
+  pet.moveTimer = setTimeout(roamPet, delay);
+}
+
+function roamPet() {
+  const pet = desktopPetState;
+  if (!pet.active || pet.dragging || petHiddenQuery?.matches || prefersReducedMotion()) return;
+  if (document.hidden) {
+    schedulePetMove(1500);
+    return;
+  }
+  const maxX = Math.max(PET_MARGIN, window.innerWidth - PET_SIZE - PET_MARGIN);
+  const maxY = Math.max(PET_TOP_MIN, window.innerHeight - PET_SIZE - PET_MARGIN);
+  const dest = {
+    x: PET_MARGIN + Math.random() * Math.max(0, maxX - PET_MARGIN),
+    y: PET_TOP_MIN + Math.random() * Math.max(0, maxY - PET_TOP_MIN),
+  };
+  const dx = dest.x - pet.x;
+  const distance = Math.hypot(dx, dest.y - pet.y);
+  const duration = Math.max(1400, Math.min(5200, distance * 8));
+  pet.x = dest.x;
+  pet.y = dest.y;
+  pet.el.style.setProperty("--pet-flip", dx < 0 ? "1" : "-1");
+  pet.el.style.transition = `transform ${duration}ms cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease, visibility 0.25s ease`;
+  pet.el.style.transform = `translate(${pet.x}px, ${pet.y}px)`;
+  schedulePetMove(duration + 700 + Math.random() * 2200);
+}
+
+function showPetSpeech(text) {
+  const pet = desktopPetState;
+  pet.bubble.textContent = text;
+  pet.el.classList.add("speaking");
+  clearTimeout(pet.speechTimer);
+  pet.speechTimer = setTimeout(() => pet.el.classList.remove("speaking"), 1800);
+}
+
+function reactDesktopPet() {
+  const pet = desktopPetState;
+  if (!pet.active) return;
+  showPetSpeech(PET_PHRASES[Math.floor(Math.random() * PET_PHRASES.length)]);
+  if (prefersReducedMotion()) return;
+  const reaction = PET_REACTION_GIFS[Math.floor(Math.random() * PET_REACTION_GIFS.length)];
+  setPetGif(reaction);
+  pet.el.classList.remove("heart");
+  void pet.el.offsetWidth;
+  pet.el.classList.add("heart");
+  clearTimeout(pet.reactionTimer);
+  pet.reactionTimer = setTimeout(() => {
+    if (pet.active) setPetGif(PET_BASE_GIF);
+  }, 1900);
+  clearTimeout(pet.heartTimer);
+  pet.heartTimer = setTimeout(() => pet.el.classList.remove("heart"), 1000);
+}
+
+function activateDesktopPet() {
+  const pet = desktopPetState;
+  if (!pet.el || (petHiddenQuery && petHiddenQuery.matches)) return;
+  if (pet.active) return;
+  pet.active = true;
+  setPetGif(PET_BASE_GIF);
+  if (!pet.placed) {
+    const pos = clampPetPosition(
+      window.innerWidth - PET_SIZE - 28,
+      window.innerHeight - PET_SIZE - 28,
+    );
+    pet.x = pos.x;
+    pet.y = pos.y;
+    pet.placed = true;
+  } else {
+    const pos = clampPetPosition(pet.x, pet.y);
+    pet.x = pos.x;
+    pet.y = pos.y;
+  }
+  pet.el.style.transition = "";
+  pet.el.style.transform = `translate(${pet.x}px, ${pet.y}px)`;
+  pet.el.classList.add("visible");
+  if (!pet.preloaded) {
+    pet.preloaded = true;
+    pet.preloadTimer = setTimeout(preloadPetReactions, 1800);
+  }
+  schedulePetMove(900 + Math.random() * 600);
+}
+
+function deactivateDesktopPet() {
+  const pet = desktopPetState;
+  pet.active = false;
+  pet.dragging = false;
+  clearTimeout(pet.moveTimer);
+  pet.moveTimer = null;
+  clearTimeout(pet.reactionTimer);
+  pet.reactionTimer = null;
+  clearTimeout(pet.speechTimer);
+  pet.speechTimer = null;
+  clearTimeout(pet.heartTimer);
+  pet.heartTimer = null;
+  clearTimeout(pet.preloadTimer);
+  pet.preloadTimer = null;
+  pet.el.style.transition = "";
+  pet.el.classList.remove("visible", "speaking", "heart", "dragging");
+  pet.bubble.textContent = "";
+}
+
+function handlePetPointerDown(event) {
+  const pet = desktopPetState;
+  if (!pet.active) return;
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  pet.dragging = true;
+  pet.el.setPointerCapture?.(event.pointerId);
+  const rect = pet.el.getBoundingClientRect();
+  pet.offsetX = event.clientX - rect.left;
+  pet.offsetY = event.clientY - rect.top;
+  pet.downX = event.clientX;
+  pet.downY = event.clientY;
+  pet.el.style.transition = "none";
+  pet.el.classList.add("dragging");
+  clearTimeout(pet.moveTimer);
+  pet.moveTimer = null;
+}
+
+function handlePetPointerMove(event) {
+  const pet = desktopPetState;
+  if (!pet.dragging) return;
+  const pos = clampPetPosition(event.clientX - pet.offsetX, event.clientY - pet.offsetY);
+  pet.x = pos.x;
+  pet.y = pos.y;
+  pet.el.style.transform = `translate(${pet.x}px, ${pet.y}px)`;
+}
+
+function handlePetPointerUp(event) {
+  const pet = desktopPetState;
+  if (!pet.dragging) return;
+  pet.dragging = false;
+  pet.el.releasePointerCapture?.(event.pointerId);
+  pet.el.classList.remove("dragging");
+  const moved = Math.hypot(event.clientX - pet.downX, event.clientY - pet.downY);
+  if (moved < 5) reactDesktopPet();
+  schedulePetMove(900);
+}
+
+function handlePetPointerCancel() {
+  const pet = desktopPetState;
+  if (!pet.dragging) return;
+  pet.dragging = false;
+  pet.el.classList.remove("dragging");
+  schedulePetMove(900);
+}
+
+function initDesktopPet() {
+  const pet = desktopPetState;
+  if (!pet.el) return;
+  pet.el.addEventListener("pointerdown", handlePetPointerDown);
+  pet.el.addEventListener("pointermove", handlePetPointerMove);
+  pet.el.addEventListener("pointerup", handlePetPointerUp);
+  pet.el.addEventListener("pointercancel", handlePetPointerCancel);
+  document.addEventListener("visibilitychange", () => {
+    if (!pet.active) return;
+    if (document.hidden) {
+      clearTimeout(pet.moveTimer);
+      pet.moveTimer = null;
+      return;
+    }
+    schedulePetMove(1200);
+  });
+  window.addEventListener("resize", () => {
+    if (!pet.active) return;
+    const pos = clampPetPosition(pet.x, pet.y);
+    pet.x = pos.x;
+    pet.y = pos.y;
+    pet.el.style.transition = "none";
+    pet.el.style.transform = `translate(${pet.x}px, ${pet.y}px)`;
+  });
+  if (petHiddenQuery) {
+    const handleChange = () => {
+      if (petHiddenQuery.matches) {
+        deactivateDesktopPet();
+        return;
+      }
+      if (!$("app-view").classList.contains("hidden")) activateDesktopPet();
+    };
+    if (petHiddenQuery.addEventListener) petHiddenQuery.addEventListener("change", handleChange);
+    else if (petHiddenQuery.addListener) petHiddenQuery.addListener(handleChange);
+  }
+}
+
 function ensureRuntimeConfig() {
   if (!mapsConfigPromise) {
     mapsConfigPromise = api("/api/config")
@@ -287,6 +540,7 @@ function clearPoll() {
 
 function showLogin() {
   if (splashMode === "welcome") finishWelcomeSplash();
+  deactivateDesktopPet();
   clearPoll();
   closeLightbox();
   closeLocationModal();
@@ -346,6 +600,7 @@ function showApp(options = {}) {
   ensureRuntimeConfig();
   loadPlaces();
   loadPhotos(0);
+  activateDesktopPet();
   if (options.welcomeSplash) {
     showWelcomeSplash();
   } else {
@@ -2495,4 +2750,5 @@ document.addEventListener(
   { capture: true },
 );
 
+initDesktopPet();
 checkSession();
