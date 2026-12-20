@@ -586,6 +586,12 @@ header button,
   font-size: 10px;
 }
 
+.overview-list-item-all .overview-list-cover {
+  background: var(--sky-soft);
+  color: var(--primary-ink);
+  font-weight: 700;
+}
+
 .overview-list-cover img {
   display: block;
   width: 100%;
@@ -758,6 +764,23 @@ header button,
   inset: 7px 3px;
   border-radius: 4px;
   background: #fff;
+}
+
+.overview-slide-progress {
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.92);
+  color: var(--ink);
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  transform: translateX(-50%);
+  box-shadow: 0 1px 4px rgba(46, 35, 40, 0.18);
+  pointer-events: none;
 }
 
 .overview-detail-copy {
