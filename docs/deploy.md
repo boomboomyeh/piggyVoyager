@@ -176,7 +176,7 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
 | `login_max_failed_attempts` | `LOGIN_MAX_FAILED_ATTEMPTS` | 未在 wrangler 配置中下发 | `5` |
 | `login_failure_window_seconds` | `LOGIN_FAILURE_WINDOW_SECONDS` | 未在 wrangler 配置中下发 | `300` |
 
-> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把 10 个字段（`R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`、`TOTP_SECRET`）传给容器。`PiggyVoyagerContainer` 会把 `envVars` 的 SHA-256 指纹存入 Durable Object storage；新 Worker 版本首次处理请求时若发现指纹不一致，会自动 `destroy()` 旧容器进程，让下一次请求用最新环境变量启动容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS`、`TOTP_PENDING_MAX_AGE_SECONDS`、`LOGIN_MAX_FAILED_ATTEMPTS` 或 `LOGIN_FAILURE_WINDOW_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
+> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把 10 个字段（`R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`、`TOTP_SECRET`）传给容器。Worker 每次请求都会把当前 `envVars` 及其 SHA-256 指纹通过 Durable Object RPC 同步给 `PiggyVoyagerContainer`；指纹变化时容器会 `destroy()` 旧进程并用最新环境变量重启，所以更新 Secret 后无需额外部署或等待空闲休眠。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS`、`TOTP_PENDING_MAX_AGE_SECONDS`、`LOGIN_MAX_FAILED_ATTEMPTS` 或 `LOGIN_FAILURE_WINDOW_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
 
 ---
 
@@ -366,7 +366,7 @@ npx wrangler dev --env test
 | 浏览器直传/下载报 CORS 错误 | 检查对应桶 CORS 是否包含当前站点 Origin（本地为 `http://localhost:8000` / `http://127.0.0.1:8000`）及 `GET/HEAD/PUT`、`Content-Type`、`Range` |
 | presigned URL 返回 403 / ExpiredRequest | URL 默认 3600 秒过期，刷新页面重新获取；确认电脑时钟准确 |
 | 上传后 confirm 报「文件内容与扩展名不匹配」 | 前端上传时须按 presign 返回的 `headers`（`Content-Type`）PUT，且文件实际格式与扩展名一致 |
-| 更新 Secret 后容器内仍读不到新值 | Cloudflare Container 只在启动时读取 `envVars`。`PiggyVoyagerContainer` 会在 Worker 新版本首次请求时比较环境变量指纹并自动销毁旧容器进程，因此更新 Secret 后部署新版本即可；若仍异常，检查容器启动日志与 `container-env-fingerprint` 状态 |
+| 更新 Secret 后容器内仍读不到新值 | Cloudflare Container 只在启动时读取 `envVars`。Worker 会在后续请求中把最新环境变量及指纹同步给 `PiggyVoyagerContainer`，指纹变化时自动销毁旧容器进程并重启；若仍异常，检查 Worker 日志中的 `env changed; restarting container` 与容器启动日志 |
 | 地图弹窗不显示地图，只有手动输入 | 检查 `/api/config` 是否返回 `google_maps_api_key`、Worker Secret 是否配置；检查 Google Cloud Key 的 Referer 限制是否匹配当前域名、是否启用 Maps JavaScript API；网络无法访问 Google 时自动降级属预期行为 |
 | 地址搜索/逆地理编码无结果 | 检查 `GOOGLE_GEOCODING_API_KEY` 是否配置、是否启用 Geocoding API 且 Key 限制正确；查看容器日志中的 Geocoding 警告（不会打印 Key） |
 | 照片转换后没有自动地点 | 仅 JPEG/HEIC 等 Pillow 可读 EXIF 格式会解析 GPS；CR2 不解析 EXIF GPS；无 GPS 或逆地理编码失败时保留坐标或为空，可在照片上手动「编辑地点」 |
