@@ -60,10 +60,14 @@ const MOOD_PRESETS = [
   { name: "无语", icon: "/moods/mood-19.svg" },
   { name: "尴尬", icon: "/moods/mood-20.svg" },
   { name: "紧张", icon: "/moods/mood-21.svg" },
-  { name: "焦躁", icon: "/moods/mood-22.svg" },
+  { name: "焦虑", icon: "/moods/mood-22.svg" },
   { name: "累瘫", icon: "/moods/mood-23.svg" },
 ];
 const MOOD_CUSTOM_ICON = "/moods/mood-custom.svg";
+const HEART_PATH =
+  "M12 20.5 C9.8 18.8 4 14.6 4 9.5 C4 6.7 6.1 4.8 8.6 4.8 " +
+  "C10.1 4.8 11.3 5.6 12 6.8 C12.7 5.6 13.9 4.8 15.4 4.8 " +
+  "C17.9 4.8 20 6.7 20 9.5 C20 14.6 14.2 18.8 12 20.5 Z";
 const OVERVIEW_MAP_STYLES = [
   { elementType: "geometry", stylers: [{ color: "#f5fbfd" }] },
   { elementType: "labels.text.fill", stylers: [{ color: "#5a6e70" }] },
@@ -208,6 +212,39 @@ function formatFileSize(bytes) {
 
 function prefersReducedMotion() {
   return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function heartIcon(filled) {
+  const fill = filled ? "currentColor" : "none";
+  return (
+    `<svg class="heart-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">` +
+    `<path d="${HEART_PATH}" fill="${fill}" stroke="currentColor" ` +
+    `stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  );
+}
+
+function getPhotoMood(photo) {
+  if (!Array.isArray(photo.tags)) return "";
+  const first = photo.tags.find((tag) => typeof tag === "string" && tag.trim());
+  return first ? first.trim() : "";
+}
+
+function moodIconFor(name) {
+  const preset = MOOD_PRESETS.find((item) => item.name === name);
+  return preset ? preset.icon : MOOD_CUSTOM_ICON;
+}
+
+function renderPhotoMoodRow(element, mood) {
+  element.innerHTML = "";
+  if (!mood) return;
+  const image = document.createElement("img");
+  image.className = "photo-mood-icon";
+  image.src = moodIconFor(mood);
+  image.alt = "";
+  const label = document.createElement("span");
+  label.className = "photo-mood-name";
+  label.textContent = mood;
+  element.append(image, label);
 }
 
 function splashDuration(ms, reducedMs = 300) {
@@ -407,7 +444,7 @@ function renderWelcomeSplashPhotos(photos) {
     if (photo.favorite) {
       const favorite = document.createElement("span");
       favorite.className = "splash-postcard-favorite";
-      favorite.textContent = "♥";
+      favorite.innerHTML = heartIcon(true);
       card.appendChild(favorite);
     }
     const caption = document.createElement("figcaption");
@@ -1870,6 +1907,13 @@ function renderPhotos(photos) {
       note.textContent = photo.caption;
       caption.appendChild(note);
     }
+    const mood = getPhotoMood(photo);
+    if (mood) {
+      const moodRow = document.createElement("div");
+      moodRow.className = "photo-mood-row";
+      renderPhotoMoodRow(moodRow, mood);
+      caption.appendChild(moodRow);
+    }
     const metaRow = document.createElement("div");
     metaRow.className = "photo-meta-row";
     const date = formatPhotoDate(photo.created_at);
@@ -1882,7 +1926,7 @@ function renderPhotos(photos) {
     const favoriteButton = document.createElement("button");
     favoriteButton.type = "button";
     favoriteButton.className = photo.favorite ? "favorite-toggle active" : "favorite-toggle";
-    favoriteButton.textContent = photo.favorite ? "♥" : "♡";
+    favoriteButton.innerHTML = heartIcon(Boolean(photo.favorite));
     favoriteButton.setAttribute("aria-pressed", String(Boolean(photo.favorite)));
     favoriteButton.setAttribute(
       "aria-label",
@@ -1912,7 +1956,9 @@ function getCurrentPhoto(photoId) {
 function updateFavoriteButton(button, photo, isLightbox = false) {
   const favorite = Boolean(photo.favorite);
   button.classList.toggle("active", favorite);
-  button.textContent = isLightbox ? (favorite ? "♥ 已收藏" : "♡ 收藏") : favorite ? "♥" : "♡";
+  button.innerHTML = isLightbox
+    ? `${heartIcon(favorite)}<span>${favorite ? "已收藏" : "收藏"}</span>`
+    : heartIcon(favorite);
   button.setAttribute("aria-pressed", String(favorite));
   const label = isLightbox
     ? favorite
@@ -1954,6 +2000,20 @@ function updatePhotoCard(photo) {
       if (note) note.textContent = noteText;
     } else if (note) {
       note.remove();
+    }
+    const mood = getPhotoMood(photo);
+    let moodRow = caption.querySelector(".photo-mood-row");
+    if (mood) {
+      if (!moodRow) {
+        moodRow = document.createElement("div");
+        moodRow.className = "photo-mood-row";
+        const anchor = caption.querySelector(".photo-note") || title;
+        if (anchor) anchor.insertAdjacentElement("afterend", moodRow);
+        else caption.prepend(moodRow);
+      }
+      renderPhotoMoodRow(moodRow, mood);
+    } else if (moodRow) {
+      moodRow.remove();
     }
   }
   const favoriteButton = card.querySelector(".favorite-toggle");

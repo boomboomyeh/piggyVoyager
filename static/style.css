@@ -377,6 +377,12 @@ body.splash-active {
   box-shadow: 0 3px 8px rgba(70, 53, 44, 0.16);
 }
 
+.splash-postcard-favorite svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
 .splash-postcard-caption {
   display: flex;
   flex-direction: column;
@@ -1955,6 +1961,31 @@ header button,
   font-weight: 600;
 }
 
+.photo-mood-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.photo-mood-icon {
+  display: block;
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.photo-mood-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .photo-meta-row {
   display: flex;
   align-items: center;
@@ -1982,6 +2013,12 @@ header button,
     background-color 0.15s ease,
     border-color 0.15s ease,
     color 0.15s ease;
+}
+
+.favorite-toggle .heart-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
 .favorite-toggle:hover {
@@ -2156,10 +2193,19 @@ body.lightbox-open {
 }
 
 .lightbox-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 44px;
   padding: 8px 14px;
   border-radius: var(--radius-control);
   font-size: 13px;
+}
+
+.lightbox-tool .heart-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .lightbox-tool.active {
@@ -2338,6 +2384,10 @@ body.lightbox-open {
   padding: 14px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.location-modal-card .modal-body > * {
+  flex-shrink: 0;
 }
 
 .location-modal-actions {
@@ -2884,6 +2934,15 @@ body.modal-open {
 
   .photo-meta {
     font-size: 11.5px;
+  }
+
+  .photo-mood-row {
+    font-size: 11px;
+  }
+
+  .photo-mood-icon {
+    width: 20px;
+    height: 20px;
   }
 
   .card-actions {
