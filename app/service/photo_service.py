@@ -77,6 +77,19 @@ class DownloadLink:
     url: str
 
 
+@dataclass(frozen=True)
+class PhotoUpdate:
+    """Partial metadata update for a single photo."""
+
+    caption: str | None = None
+    tags: list[str] | None = None
+    favorite: bool | None = None
+    location_set: bool = False
+    location: str | None = None
+    geo: GeoPoint | None = None
+    source: EditableLocationSource | None = None
+
+
 class PhotoService:
     """Orchestrates photo upload, retrieval, conversion enqueue and deletion."""
 
@@ -148,14 +161,65 @@ class PhotoService:
         source: EditableLocationSource | None,
     ) -> tuple[list[Photo], list[UUID]]:
         """Update location fields for one or more photos atomically."""
-        normalized_location = _normalize_location(location)
-        if normalized_location is None and geo is None:
-            normalized_source: EditableLocationSource | None = None
-        else:
-            if source is None:
-                raise InvalidLocationUpdateError("请指定位置来源")
-            normalized_source = source
+        normalized_location, normalized_source = _normalize_location_update(location, geo, source)
+        changes: dict[str, object] = {
+            "location": normalized_location,
+            "geo": geo,
+            "location_source": normalized_source,
+        }
+        return await self._update_photos(
+            photo_ids,
+            lambda now: {**changes, "updated_at": now},
+        )
 
+    async def update_photo(self, photo_id: UUID, update: PhotoUpdate) -> Photo | None:
+        """Apply a partial metadata update to one photo atomically."""
+        changes: dict[str, object] = {}
+        if update.location_set:
+            normalized_location, normalized_source = _normalize_location_update(
+                update.location,
+                update.geo,
+                update.source,
+            )
+            changes.update(
+                {
+                    "location": normalized_location,
+                    "geo": update.geo,
+                    "location_source": normalized_source,
+                }
+            )
+        if update.caption is not None:
+            changes["caption"] = update.caption.strip()
+        if update.tags is not None:
+            changes["tags"] = _normalize_tags(update.tags)
+        if update.favorite is not None:
+            changes["favorite"] = update.favorite
+        if not changes:
+            return self._album.get(photo_id)
+        updated, _ = await self._update_photos(
+            [photo_id],
+            lambda now: {**changes, "updated_at": now},
+        )
+        return updated[0] if updated else None
+
+    async def update_favorites(
+        self,
+        photo_ids: list[UUID],
+        *,
+        favorite: bool,
+    ) -> tuple[list[Photo], list[UUID]]:
+        """Set or clear favorite status for one or more photos atomically."""
+        changes: dict[str, object] = {"favorite": favorite}
+        return await self._update_photos(
+            photo_ids,
+            lambda now: {**changes, "updated_at": now},
+        )
+
+    async def _update_photos(
+        self,
+        photo_ids: list[UUID],
+        build_changes: Callable[[datetime], dict[str, object]],
+    ) -> tuple[list[Photo], list[UUID]]:
         now = datetime.now(UTC)
         updated_photos: list[Photo] = []
         original_photos: list[Photo] = []
@@ -166,14 +230,7 @@ class PhotoService:
                 if photo is None:
                     missing.append(photo_id)
                     continue
-                updated = photo.model_copy(
-                    update={
-                        "location": normalized_location,
-                        "geo": geo,
-                        "location_source": normalized_source,
-                        "updated_at": now,
-                    }
-                )
+                updated = photo.model_copy(update=build_changes(now))
                 original_photos.append(photo)
                 updated_photos.append(updated)
                 self._album.add(updated)
@@ -440,6 +497,23 @@ def _normalize_location(location: str | None) -> str | None:
         return None
     stripped = location.strip()
     return stripped or None
+
+
+def _normalize_location_update(
+    location: str | None,
+    geo: GeoPoint | None,
+    source: EditableLocationSource | None,
+) -> tuple[str | None, EditableLocationSource | None]:
+    normalized_location = _normalize_location(location)
+    if normalized_location is None and geo is None:
+        return None, None
+    if source is None:
+        raise InvalidLocationUpdateError("请指定位置来源")
+    return normalized_location, source
+
+
+def _normalize_tags(tags: list[str]) -> list[str]:
+    return list(dict.fromkeys(tag.strip() for tag in tags if tag.strip()))
 
 
 def _build_r2_key(photo_id: UUID, created_at: datetime, image_format: ImageFormat) -> str:

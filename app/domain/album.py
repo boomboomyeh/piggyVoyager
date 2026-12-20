@@ -41,6 +41,8 @@ class Album:
             results = [p for p in results if not _normalized_location(p.location)]
         if query.source_format is not None:
             results = [p for p in results if p.source_format == query.source_format]
+        if query.favorite is not None:
+            results = [p for p in results if p.favorite == query.favorite]
         if query.start is not None or query.end is not None:
             results = [p for p in results if _in_time_range(p, query)]
         return results
@@ -93,7 +95,12 @@ def _build_place_summary(location: str | None, photos: list[Photo]) -> PlaceSumm
             longitude=sum(point.longitude for point in geo_points) / len(geo_points),
         )
     ordered = sorted(photos, key=lambda photo: photo.created_at, reverse=True)
-    cover = next((photo for photo in ordered if photo.thumb_key is not None), ordered[0])
+    cover = (
+        next((photo for photo in ordered if photo.favorite and photo.thumb_key is not None), None)
+        or next((photo for photo in ordered if photo.thumb_key is not None), None)
+        or next((photo for photo in ordered if photo.favorite), None)
+        or ordered[0]
+    )
     return PlaceSummary(
         location=location,
         photo_count=len(photos),

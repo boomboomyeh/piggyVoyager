@@ -28,7 +28,7 @@
       <div class="splash-welcome-copy">
         <p class="splash-welcome-kicker">PIGGYVOYAGER · OUR TRAVEL ATLAS</p>
         <h2 class="splash-welcome-title">世界很大，<br><span>我们的小小足迹。</span></h2>
-        <p id="welcome-splash-note" class="splash-welcome-note">正在翻开我们的相册…</p>
+        <button id="welcome-splash-enter" class="splash-welcome-enter" type="button" disabled>正在翻开我们的相册…</button>
       </div>
       <div id="welcome-splash-photos" class="splash-photos" aria-hidden="true"></div>
     </div>
@@ -36,7 +36,7 @@
 
   <div id="login-view">
     <div class="login-card">
-      <h1>🐷 PiggyVoyager</h1>
+      <h1 class="brand-title"><img class="brand-icon" src="/icons/icon-192.png" width="44" height="44" alt=""><span>PiggyVoyager</span></h1>
       <p class="subtitle">只属于我们的小相册</p>
       <div id="password-step">
         <input id="password" type="password" placeholder="输入我们的暗号" autocomplete="current-password" aria-label="相册口令">
@@ -54,7 +54,7 @@
 
   <div id="app-view" class="hidden">
     <header>
-      <h1>🐷 PiggyVoyager</h1>
+      <h1 class="brand-title"><img class="brand-icon" src="/icons/icon-192.png" width="30" height="30" alt=""><span>PiggyVoyager</span></h1>
       <div class="search-bar">
         <input id="search-input" type="text" placeholder="搜索地点、城市、备注、标签..." aria-label="搜索地点、城市、备注、标签">
         <button id="search-btn">搜索</button>
@@ -149,7 +149,8 @@
         <span id="selected-count">已选 0 张</span>
       </div>
       <div class="toolbar-actions">
-        <button id="edit-location-selected" disabled>编辑地点</button>
+        <button id="edit-location-selected" disabled>编辑信息</button>
+        <button id="favorite-selected" disabled>收藏所选</button>
         <button id="delete-selected" disabled>删除所选</button>
         <button id="download-selected" disabled>下载所选</button>
       </div>
@@ -197,7 +198,10 @@
 
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="照片浏览">
     <button id="lightbox-close" class="lightbox-close" aria-label="关闭">×</button>
-    <button id="lightbox-edit-location" class="lightbox-edit">编辑地点</button>
+    <div class="lightbox-tools">
+      <button id="lightbox-edit-info" class="lightbox-tool" type="button">编辑信息</button>
+      <button id="lightbox-favorite" class="lightbox-tool" type="button" aria-pressed="false">♡ 收藏</button>
+    </div>
     <button id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="上一张">‹</button>
     <img id="lightbox-image" alt="">
     <button id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="下一张">›</button>
@@ -252,11 +256,19 @@
   <div id="location-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
     <div class="modal-card location-modal-card">
       <div class="modal-header location-modal-header">
-        <h2 id="location-modal-title">编辑地点</h2>
+        <h2 id="location-modal-title">编辑信息</h2>
         <button id="location-modal-close" class="modal-close" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <p id="location-modal-hint" class="hint"></p>
+        <div id="photo-edit-fields" class="edit-meta-fields">
+          <label>备注
+            <textarea id="photo-edit-caption" rows="2" maxlength="500" placeholder="给这张照片写一句备注"></textarea>
+          </label>
+          <label>标签
+            <input id="photo-edit-tags" type="text" placeholder="如：东京, 樱花, 2026">
+          </label>
+        </div>
         <div class="location-search-row">
           <input id="location-search-input" type="text" placeholder="搜索地址，例如：东京塔">
           <button id="location-search-btn">搜索</button>

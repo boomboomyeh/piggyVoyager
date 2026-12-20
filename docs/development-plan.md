@@ -12,7 +12,7 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`develop`（M17 时间戳统一与前端交互优化已通过 PR #18 合并，17.1–17.4 全部完成；M16 已合并 `develop` 并在测试环境上线）
+- 当前开发分支：`docs/m17-complete`（PR #19：M17 完成状态文档同步 + M18 体验修复与收藏）
 - 最近发布：M8–M16 已合并 `develop` 并部署测试环境验证；M17 已合并 `develop`（2026-12-20，PR #18），CD Test 已触发部署；`main` 仍为 `18c5b89`（M7），后续择机发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
@@ -48,6 +48,7 @@
 | M15 | 足迹总览：地图照片图钉、统计与选中足迹明信片回放 | ✅ 已完成 | PR #16 合并 `develop`（`9da1333`）并部署测试环境验证；见「M15」章节 |
 | M16 | 清新视觉与足迹总览优化：配色/字体、默认总览、缩放聚合、明信片图钉 | ✅ 已完成 | PR #17 合并 `develop`（`0f51991`）并部署测试环境验证；见「M16」章节 |
 | M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | ✅ 已完成 | 2026-12-20 经 PR #18 rebase 合并 `develop`（`a2671a3`）；17.1–17.4 全部完成，CD Test 已触发；见「M17」章节 |
+| M18 | 体验修复与收藏：品牌图标统一、欢迎开屏按钮、全部回忆卡片对齐、信息编辑、收藏与展示优先 | ✅ 已完成 | 随 PR #19 合并 `develop`；含 18.1–18.5；见「M18」章节 |
 
 ---
 
@@ -311,6 +312,23 @@
 - 自由漫游（随机目的地、移动方向水平翻转、停留间隔）；点击随机台词 + 反应 GIF + 爱心；支持拖拽换位置；页面不可见时暂停；`prefers-reduced-motion` 下停止漫游和 GIF 切换，仅保留点击台词。
 - 反应 GIF 复制到 `static/mascots/`（IMG_3976 / IMG_3987 / IMG_3992 / IMG_3982 / IMG_3989），登录后空闲时预加载。
 - 本地 Playwright + mock API 验证：自由移动及方向翻转、点击反应与 GIF 恢复、拖拽、移动端隐藏/恢复桌面显示、reduced-motion 行为。
+
+---
+
+## M18 体验修复与收藏（已完成，随 PR #19 合并）
+
+| # | 任务 | 状态 |
+|---|------|------|
+| 18.1 | 品牌图标统一：登录页/顶栏 🐷 emoji 替换为 `/icons/icon-192.png` | ✅ 已完成 |
+| 18.2 | 欢迎开屏：仅登录成功后展示，图片预加载完成后显示「进入我们的相册」按钮；会话自动登录跳过欢迎开屏 | ✅ 已完成 |
+| 18.3 | 足迹总览：全部足迹列表使用等宽网格卡片，统一尺寸与文本省略 | ✅ 已完成 |
+| 18.4 | 信息编辑：单选编辑地点/备注/标签；多选保留批量改地点；多选支持批量收藏/取消收藏 | ✅ 已完成 |
+| 18.5 | 收藏：`Photo.favorite`、单张/批量收藏 API、卡片与灯箱收藏交互；开屏/地点封面/图钉/单地点回放收藏优先 | ✅ 已完成 |
+
+**执行情况**：
+- 后端：`Photo.favorite` 默认 `false` 兼容旧索引；`SearchQuery.favorite` 与 `GET /api/photos?favorite=true|false`；`PATCH /api/photos/{id}` 支持地点/备注/标签/收藏部分更新（省略字段不变，显式清空地点需同时传 `location=null`、`geo=null`、`source=null`）；新增 `PATCH /api/photos/batch-favorite`；地点封面优先选择收藏照片。
+- 前端：登录页与顶栏使用品牌图标；欢迎开屏等待图片预加载完成并显示手动进入按钮，收藏照片优先入卡；全部足迹卡片等宽；「编辑信息」弹窗新增备注/标签；照片卡片与灯箱收藏按钮、多选批量收藏/取消收藏；单地点明信片回放收藏优先；「全部回忆」仍按 `created_at` 升序。
+- 验证：后端测试 183 passed；Playwright + mock API 验证登录/会话恢复、开屏按钮与图片加载、收藏优先、卡片尺寸、信息编辑、批量收藏与移动端布局。
 
 ---
 

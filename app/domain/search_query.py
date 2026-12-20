@@ -15,3 +15,4 @@ class SearchQuery(BaseModel):
     start: AwareDatetime | None = None
     end: AwareDatetime | None = None
     source_format: ImageFormat | None = None
+    favorite: bool | None = None

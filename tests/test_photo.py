@@ -14,6 +14,7 @@ def test_photo_defaults_optional_fields() -> None:
     assert photo.location_source is None
     assert photo.tags == []
     assert photo.caption == ""
+    assert photo.favorite is False
     assert photo.created_at is not None
     assert photo.updated_at is not None
     assert photo.source_format is None

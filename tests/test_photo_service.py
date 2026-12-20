@@ -15,7 +15,12 @@ from app.domain.image_format import (
 from app.domain.photo import Photo
 from app.infrastructure.r2_metadata_repository import R2MetadataRepository
 from app.infrastructure.r2_photo_storage import R2PhotoStorage
-from app.service.photo_service import PhotoService, UploadConfirmationError
+from app.service.photo_service import (
+    InvalidLocationUpdateError,
+    PhotoService,
+    PhotoUpdate,
+    UploadConfirmationError,
+)
 from tests.helpers import FakeR2Client, collect_stream, make_image_bytes, make_settings
 
 _MISSING_ID = UUID("12345678-1234-5678-1234-567812345678")
@@ -153,6 +158,52 @@ def test_update_locations_dedupes_ids_and_reports_missing() -> None:
     assert missing == [_MISSING_ID]
     assert service.get(photo.id).location == "Tokyo"
     assert service.get(photo.id).location_source == "map"
+
+
+def test_update_photo_updates_metadata_and_favorite() -> None:
+    service, _ = _service()
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    updated = asyncio.run(
+        service.update_photo(
+            photo.id,
+            PhotoUpdate(
+                caption="  new caption  ",
+                tags=[" Tokyo ", "trip", "trip", ""],
+                favorite=True,
+            ),
+        )
+    )
+    assert updated is not None
+    assert updated.caption == "new caption"
+    assert updated.tags == ["Tokyo", "trip"]
+    assert updated.favorite is True
+    assert updated.location == photo.location
+    assert service.get(photo.id) == updated
+
+
+def test_update_photo_rejects_location_without_source() -> None:
+    service, _ = _service()
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    with pytest.raises(InvalidLocationUpdateError, match="请指定位置来源"):
+        asyncio.run(
+            service.update_photo(
+                photo.id,
+                PhotoUpdate(location_set=True, location="Tokyo", geo=None, source=None),
+            )
+        )
+
+
+def test_update_favorites_updates_multiple_photos() -> None:
+    service, _ = _service()
+    first = asyncio.run(service.upload(make_image_bytes(), "a.jpg"))
+    second = asyncio.run(service.upload(make_image_bytes(), "b.jpg"))
+    updated, missing = asyncio.run(
+        service.update_favorites([first.id, second.id, _MISSING_ID], favorite=True)
+    )
+    assert [photo.id for photo in updated] == [first.id, second.id]
+    assert missing == [_MISSING_ID]
+    assert service.get(first.id).favorite is True
+    assert service.get(second.id).favorite is True
 
 
 def test_update_locations_rolls_back_when_index_save_fails() -> None:

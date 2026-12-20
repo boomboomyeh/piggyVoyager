@@ -48,7 +48,11 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 
 **M17 前端交互优化**：
 - 开屏过渡：每次页面进入先显示约 0.72 秒的固定开场动画（`static/mascots/IMG_3992.gif`），与 `/api/session` 校验并行执行，结束后自动进入登录表单或应用；支持点击/按键跳过，`prefers-reduced-motion` 时缩短并关闭动画。
-- 登录成功或会话恢复后显示约 2 秒的欢迎开屏：标题「世界很大，我们的小小足迹。」+ 2–3 张随机明信片照片（当前从 `/api/photos?limit=100` 随机选取，后续可改为最新照片）；无照片时显示空状态文案；同样支持跳过与减少动态效果。
+- 登录成功（含 TOTP 完成）后显示欢迎开屏：标题「世界很大，我们的小小足迹。」+ 最多 3 张明信片照片，优先展示收藏照片并在图片预加载完成后将「正在翻开我们的相册…」变为可点击按钮「进入我们的相册」；已有会话自动登录时跳过欢迎开屏。
+- 足迹总览「全部足迹」列表使用等宽网格卡片，长地点名/日期自动省略。
+- 照片信息编辑：单选「编辑信息」支持备注、标签与地点；多选保留「批量改地点」并新增「收藏所选 / 取消收藏」；照片卡片与灯箱提供收藏切换。
+- 收藏优先：欢迎开屏、地点封面、图钉/聚合缩略图、单地点明信片回放优先展示收藏照片；「全部回忆」与主照片列表仍按 `created_at` 升序。
+- 品牌图标：登录页与顶栏标题使用 `/icons/icon-192.png`，不再使用猪 emoji。
 - 桌面宠物：登录后桌面端显示单只桌宠（默认 `static/mascots/IMG_3975.gif` 小摩托），自由漫游、移动方向翻转、点击随机台词/表情动作/爱心、可拖拽换位置；不提供切换/重新放置/隐藏控件；窄屏或触屏设备自动隐藏；页面不可见时暂停漫游；`prefers-reduced-motion` 时停止漫游和 GIF 切换，仅保留点击台词。
 - 桌宠与开屏所需的 GIF 资源统一放在 `static/mascots/`，由 Worker 白名单放行 `/mascots/`。
 
@@ -212,6 +216,7 @@ piggyVoyager/
 | `location` | `str \| None` | 否 | 地点（自由文本，如「东京·浅草寺」） |
 | `tags` | `list[str]` | 否 | 标签列表，默认 `[]` |
 | `caption` | `str` | 否 | 备注/说明，默认 `""` |
+| `favorite` | `bool` | 否 | 是否收藏，默认 `false`；旧索引缺省自动为未收藏 |
 | `created_at` | `AwareDatetime` | 是 | 上传/入库时间（UTC，必须带时区）；全站统一作为照片时间戳 |
 | `updated_at` | `AwareDatetime` | 是 | 最后修改时间（必须带时区） |
 | `source_format` | `ImageFormat \| None` | 否 | 原始上传格式（`jpeg/png/webp/cr2/heif`）；旧记录为 `None` |
@@ -238,6 +243,7 @@ piggyVoyager/
       "location": "东京·浅草寺",
       "tags": ["旅行", "寺庙"],
       "caption": "第一次一起看和服",
+      "favorite": false,
       "created_at": "2026-09-29T00:00:00Z",
       "updated_at": "2026-09-29T00:00:00Z"
     }
@@ -246,7 +252,7 @@ piggyVoyager/
 ```
 
 当前仅支持 `version: 1`；反序列化时校验 `version` 必须为 `1`，否则抛出 `ValueError` 拒绝加载。
-新增的 `webp_key`、`jpeg_key`、`processing_status`、`processing_error` 均为可选/有默认值字段，旧索引可平滑加载。
+新增的 `favorite`、`webp_key`、`jpeg_key`、`processing_status`、`processing_error` 均为可选/有默认值字段，旧索引可平滑加载。
 
 **为什么暂不引入 D1**：两人使用、数千张照片时单个 `index.json` 仅数 MB，查询是内存过滤、写入由单实例 `asyncio.Lock` 串行化；D1 binding 位于 Worker 侧，容器内 FastAPI 需额外代理/HTTP 访问并引入表迁移，复杂度不划算。当照片达到数万张、需要多实例或复杂关系查询时，再通过 `MetadataRepositoryProtocol` 替换为 D1 实现或按年份分片。
 
@@ -270,6 +276,7 @@ piggyVoyager/
 | `unplaced` | `true` 时仅匹配 `location` 为空或纯空白的照片 |
 | `start` / `end` | `created_at` 闭区间 `[start, end]`；必须带时区，naive 时间返回 422 |
 | `source_format` | 原始上传格式精确匹配（API 参数名 `format`：`jpeg/png/webp/cr2/heif`）；旧照片为 `None` 不命中格式筛选 |
+| `favorite` | `true` 仅收藏照片，`false` 仅未收藏照片；不传则不过滤 |
 
 搜索逻辑在领域层 `Album` 中实现，不涉及 IO。
 
@@ -338,7 +345,7 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `created_at`（上传时间）升序返回，每项包含 `geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
+| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`favorite`（`true`/`false`，按收藏过滤）、`limit`（默认 100）、`offset`（默认 0）；按 `created_at`（上传时间）升序返回，每项包含 `favorite`/`geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
 | GET | `/api/photos/{id}` | 是 | 单条元数据（含 `thumb_url`/`display_url`）；不存在返回 404 |
 | GET | `/api/photos/{id}/content` | 是 | 兼容取图：二进制流式返回并透传 `Content-Type`；`variant=original`（默认）\| `thumb` \| `webp` \| `jpeg`；对应版本不存在返回 404 |
 | POST | `/api/photos/presign` | 是 | 直传准备：JSON `{"files": [{"index", "filename", "size"}, ...]}`；校验扩展名/大小，返回 `{"data": {"items": [{"index", "filename", "photo_id", "key", "upload_url", "headers", "expires_in"}], "errors": [{"index", "filename", "code", "message"}]}}`；`upload_url` 为绑定 `Content-Type` 的 presigned PUT URL |
@@ -349,8 +356,9 @@ piggyVoyager/
 | POST | `/api/photos/batch-delete` | 是 | 批量删除，JSON `{"ids": ["uuid", ...]}`；返回 `{"data": {"deleted": ["uuid", ...], "missing": ["uuid", ...]}}` |
 | POST | `/api/photos/download-links` | 是 | 直连下载链接：JSON `{"ids": ["uuid", ...], "formats": ["original" \| "webp" \| "jpeg"]}`（默认 `["original"]`，可多选）；每张照片按所选格式生成条目，同图同 key 去重，非 CR2 的 `jpeg` 或缺失的 `webp` 回退原图；返回 `{"data": {"files": [{"filename", "url"}]}}`（presigned GET URL）；无有效照片返回 404 |
 | POST | `/api/photos/download` | 是 | 兼容保留的后端流式 ZIP 接口：JSON `{"ids": [...], "format": "original" \| "webp" \| "jpeg"}`，返回 `application/zip` |
-| PATCH | `/api/photos/{id}` | 是 | 全量更新单张地点：JSON `{"location": str \| null, "geo": {"latitude", "longitude"} \| null, "source": "map" \| "manual" \| null}`；`location` 与 `geo` 均为空时清空地点/坐标/来源，否则必须指定 `source`；返回更新后的 Photo（含 URL）；不存在返回 404 |
-| PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
+| PATCH | `/api/photos/{id}` | 是 | 单张部分更新：JSON 可包含 `location`/`geo`/`source`、`caption`、`tags`、`favorite`；省略字段保持不变；`location` 与 `geo` 同时为空时清空地点/坐标/来源，否则必须指定 `source`；`caption` 最长 500 字符，`tags` 自动裁剪去重；返回更新后的 Photo（含 URL）；不存在返回 404 |
+| PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张地点；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
+| PATCH | `/api/photos/batch-favorite` | 是 | 批量收藏或取消收藏：JSON `{"ids": [...], "favorite": true \| false}`；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
 
 ### 9.3 响应与错误格式
 
@@ -372,7 +380,7 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/places` | 是 | 返回按 `location` 分组的 `places` 列表：`location`（无地点为 `null`）、`photo_count`、`geo`（组内平均坐标或 `null`）、`start_at`/`end_at`、`cover_photo_id`、`cover_thumb_url`（presigned GET 或 `null`）；按最近时间倒序，无地点分组排最后 |
+| GET | `/api/places` | 是 | 返回按 `location` 分组的 `places` 列表：`location`（无地点为 `null`）、`photo_count`、`geo`（组内平均坐标或 `null`）、`start_at`/`end_at`、`cover_photo_id`、`cover_thumb_url`（presigned GET 或 `null`）；封面优先选择组内收藏且已有缩略图的照片，否则最新有缩略图的照片；分组按最近时间倒序，无地点分组排最后 |
 
 ---
 
