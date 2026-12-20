@@ -114,13 +114,16 @@ const desktopPetState = {
 };
 const petHiddenQuery = window.matchMedia ? window.matchMedia(PET_HIDDEN_QUERY) : null;
 const selectedIds = new Set();
+const prefetchedImages = new Map();
+const pendingFavoriteIds = new Set();
+let selectedFavoritePending = false;
+let placesRefreshTimer = null;
 const locationEditor = {
   ids: [],
   geo: null,
   source: "manual",
   map: null,
   marker: null,
-  saving: false,
   session: 0,
   reverseToken: 0,
   searchToken: 0,
@@ -255,7 +258,45 @@ function previewablePhotos(photos) {
   return photos.filter((photo) => photo.thumb_url || photo.display_url);
 }
 
-async function fetchWelcomeSplashPhotos() {
+function preloadImageUrl(url) {
+  if (!url || prefetchedImages.has(url)) return;
+  const image = new Image();
+  image.src = url;
+  prefetchedImages.set(url, image);
+}
+
+function prefetchHomeCriticalImages(photos) {
+  const urls = new Set();
+  for (const place of namedPlaces().slice(0, 4)) {
+    if (place.cover_thumb_url) urls.add(place.cover_thumb_url);
+  }
+  for (const photo of (photos || []).slice(0, 8)) {
+    const url = photo.thumb_url || photo.display_url;
+    if (url) urls.add(url);
+  }
+  for (const url of urls) preloadImageUrl(url);
+}
+
+function startHomeLoad() {
+  ensureRuntimeConfig();
+  const placesPromise = loadPlaces({ silent: true });
+  const photosPromise = loadPhotos(0);
+  Promise.allSettled([placesPromise, photosPromise]).then((results) => {
+    const photos = results[1].status === "fulfilled" ? results[1].value : [];
+    prefetchHomeCriticalImages(photos);
+  });
+  return { placesPromise, photosPromise };
+}
+
+function schedulePlacesRefresh() {
+  if (placesRefreshTimer) clearTimeout(placesRefreshTimer);
+  placesRefreshTimer = setTimeout(() => {
+    placesRefreshTimer = null;
+    loadPlaces({ silent: true });
+  }, 250);
+}
+
+async function fetchWelcomeSplashPhotos(homePhotosPromise) {
   const selected = [];
   try {
     const favorites = (await api("/api/photos?favorite=true&limit=100&offset=0")) || [];
@@ -264,7 +305,19 @@ async function fetchWelcomeSplashPhotos() {
     // Fall back to random photos when favorites are unavailable.
   }
   if (selected.length === 3) return selected;
-  const photos = (await api("/api/photos?limit=100&offset=0")) || [];
+  let photos = [];
+  try {
+    photos = (await homePhotosPromise) || [];
+  } catch {
+    photos = [];
+  }
+  if (!photos.length) {
+    try {
+      photos = (await api("/api/photos?limit=100&offset=0")) || [];
+    } catch {
+      photos = [];
+    }
+  }
   const selectedIds = new Set(selected.map((photo) => photo.id));
   const fallback = shuffleList(
     previewablePhotos(photos).filter((photo) => !selectedIds.has(photo.id)),
@@ -360,7 +413,7 @@ function setWelcomeSplashReady() {
   enter.textContent = "进入我们的相册";
 }
 
-function showWelcomeSplash() {
+function showWelcomeSplash(homePhotosPromise = Promise.resolve([])) {
   const token = ++welcomeSplashToken;
   if (welcomeSplashTimer) clearTimeout(welcomeSplashTimer);
   setSplashMode("welcome");
@@ -368,7 +421,7 @@ function showWelcomeSplash() {
   photos.innerHTML = "";
   photos.classList.add("hidden");
   setWelcomeSplashLoading();
-  const loadPhotos = fetchWelcomeSplashPhotos()
+  const loadPhotos = fetchWelcomeSplashPhotos(homePhotosPromise)
     .then((items) => preloadWelcomeSplashPhotos(items))
     .catch(() => []);
   const timeout = new Promise((resolve) => {
@@ -618,6 +671,13 @@ function showLogin() {
   if (splashMode === "welcome") finishWelcomeSplash();
   deactivateDesktopPet();
   clearPoll();
+  if (placesRefreshTimer) {
+    clearTimeout(placesRefreshTimer);
+    placesRefreshTimer = null;
+  }
+  prefetchedImages.clear();
+  pendingFavoriteIds.clear();
+  selectedFavoritePending = false;
   closeLightbox();
   closeLocationModal();
   closeDownloadModal(true);
@@ -673,13 +733,11 @@ function showApp(options = {}) {
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
   activePlace = null;
-  ensureRuntimeConfig();
-  loadPlaces();
-  loadPhotos(0);
+  const homeLoad = startHomeLoad();
   activateDesktopPet();
   if (options.welcomeSplash) {
-    showWelcomeSplash();
-  } else {
+    showWelcomeSplash(homeLoad.photosPromise);
+  } else if (options.hideSplash !== false) {
     hideSplash();
   }
 }
@@ -818,14 +876,16 @@ function renderPlaces() {
   updatePlacesViewVisibility();
 }
 
-async function loadPlaces() {
+async function loadPlaces(options = {}) {
   try {
     const data = await api("/api/places");
     places = (data && data.places) || [];
     renderPlaceSelection();
     refreshOverview();
+    return places;
   } catch (err) {
-    setAppError(err.message);
+    if (!options.silent) setAppError(err.message);
+    return [];
   }
 }
 
@@ -1666,8 +1726,10 @@ async function loadPhotos(page = 0, preserveSelection = false) {
         loadPhotos(currentPage, true);
       }, 3000);
     }
+    return pagePhotos;
   } catch (err) {
     setAppError(err.message);
+    return [];
   }
 }
 
@@ -1690,6 +1752,7 @@ function renderPhotos(photos) {
   for (const photo of photos) {
     const card = document.createElement("figure");
     card.className = "photo-card";
+    card.dataset.photoId = photo.id;
 
     const actions = document.createElement("div");
     actions.className = "card-actions";
@@ -1717,7 +1780,10 @@ function renderPhotos(photos) {
     editButton.className = "edit-single";
     editButton.textContent = "编辑信息";
     editButton.setAttribute("aria-label", `编辑 ${photo.filename} 的信息`);
-    editButton.addEventListener("click", () => openLocationEditor([photo]));
+    editButton.addEventListener("click", () => {
+      const current = getCurrentPhoto(photo.id) || photo;
+      openLocationEditor([current]);
+    });
     const cardButtons = document.createElement("div");
     cardButtons.className = "card-buttons";
     cardButtons.append(editButton, deleteButton);
@@ -1748,7 +1814,10 @@ function renderPhotos(photos) {
           `查看 ${photo.location || photo.caption || photo.filename}`,
         );
         openButton.appendChild(img);
-        openButton.addEventListener("click", () => openLightbox(photo));
+        openButton.addEventListener("click", () => {
+          const current = getCurrentPhoto(photo.id) || photo;
+          openLightbox(current);
+        });
         media = openButton;
       } else {
         media = img;
@@ -1790,7 +1859,8 @@ function renderPhotos(photos) {
     );
     favoriteButton.addEventListener("click", (event) => {
       event.stopPropagation();
-      setPhotoFavorite(photo, !photo.favorite);
+      const current = getCurrentPhoto(photo.id) || photo;
+      setPhotoFavorite(photo.id, !current.favorite);
     });
     metaRow.appendChild(favoriteButton);
     caption.appendChild(metaRow);
@@ -1799,47 +1869,137 @@ function renderPhotos(photos) {
   }
 }
 
-function replacePhotoInLists(updated) {
-  currentPhotos = currentPhotos.map((photo) => (photo.id === updated.id ? updated : photo));
-  lightboxPhotos = lightboxPhotos.map((photo) => (photo.id === updated.id ? updated : photo));
-  if (lightboxPhoto && lightboxPhoto.id === updated.id) lightboxPhoto = updated;
+function getCurrentPhoto(photoId) {
+  if (lightboxPhoto && lightboxPhoto.id === photoId) return lightboxPhoto;
+  return (
+    currentPhotos.find((photo) => photo.id === photoId) ||
+    lightboxPhotos.find((photo) => photo.id === photoId) ||
+    null
+  );
 }
 
-async function setPhotoFavorite(photo, favorite) {
+function updateFavoriteButton(button, photo, isLightbox = false) {
+  const favorite = Boolean(photo.favorite);
+  button.classList.toggle("active", favorite);
+  button.textContent = isLightbox ? (favorite ? "♥ 已收藏" : "♡ 收藏") : favorite ? "♥" : "♡";
+  button.setAttribute("aria-pressed", String(favorite));
+  const label = isLightbox
+    ? favorite
+      ? "取消收藏当前照片"
+      : "收藏当前照片"
+    : favorite
+      ? `取消收藏 ${photo.filename}`
+      : `收藏 ${photo.filename}`;
+  button.setAttribute("aria-label", label);
+}
+
+function updateLightboxDetails(photo) {
+  $("lightbox-image").alt = photo.caption || photo.location || photo.filename;
+  $("lightbox-title").textContent = photo.location || photo.caption || photo.filename;
+  const details = [];
+  const date = formatPhotoDate(photo.created_at);
+  if (date) details.push(date);
+  if (photo.location && photo.caption) details.push(photo.caption);
+  if (!details.length) details.push(photo.filename);
+  $("lightbox-caption").textContent = details.join(" · ");
+  updateFavoriteButton($("lightbox-favorite"), photo, true);
+}
+
+function updatePhotoCard(photo) {
+  const card = document.querySelector(`.photo-card[data-photo-id="${photo.id}"]`);
+  if (!card) return;
+  const caption = card.querySelector(".photo-caption");
+  const title = card.querySelector(".photo-title");
+  if (title) title.textContent = photo.location || photo.caption || photo.filename;
+  if (caption) {
+    let note = caption.querySelector(".photo-note");
+    const noteText = photo.location && photo.caption ? photo.caption : "";
+    if (noteText) {
+      if (!note && title) {
+        note = document.createElement("span");
+        note.className = "photo-note";
+        title.insertAdjacentElement("afterend", note);
+      }
+      if (note) note.textContent = noteText;
+    } else if (note) {
+      note.remove();
+    }
+  }
+  const favoriteButton = card.querySelector(".favorite-toggle");
+  if (favoriteButton) updateFavoriteButton(favoriteButton, photo);
+  const image = card.querySelector("img");
+  if (image) image.alt = photo.caption || photo.location || photo.filename;
+  const openButton = card.querySelector(".photo-open");
+  if (openButton) {
+    openButton.setAttribute(
+      "aria-label",
+      `查看 ${photo.location || photo.caption || photo.filename}`,
+    );
+  }
+}
+
+function applyPhotoUpdateLocally(updated) {
+  currentPhotos = currentPhotos.map((photo) => (photo.id === updated.id ? updated : photo));
+  lightboxPhotos = lightboxPhotos.map((photo) => (photo.id === updated.id ? updated : photo));
+  if (lightboxPhoto && lightboxPhoto.id === updated.id) {
+    lightboxPhoto = updated;
+    updateLightboxDetails(updated);
+  }
+  updatePhotoCard(updated);
+  updateSelectionBar();
+}
+
+async function setPhotoFavorite(photoId, favorite) {
+  if (pendingFavoriteIds.has(photoId)) return;
+  const photo = getCurrentPhoto(photoId);
+  if (!photo) return;
+  const previous = photo;
+  pendingFavoriteIds.add(photoId);
   setAppError("");
+  applyPhotoUpdateLocally({ ...photo, favorite });
   try {
-    const updated = await api(`/api/photos/${photo.id}`, {
+    const updated = await api(`/api/photos/${photoId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ favorite }),
     });
-    replacePhotoInLists(updated);
-    renderPhotos(currentPhotos);
-    updateSelectionBar();
-    if (lightboxPhoto && lightboxPhoto.id === updated.id) renderLightboxPhoto();
-    await loadPlaces();
+    applyPhotoUpdateLocally(updated);
+    schedulePlacesRefresh();
     showToast(favorite ? "已收藏" : "已取消收藏");
   } catch (err) {
-    setAppError(err.message);
+    applyPhotoUpdateLocally(previous);
     showToast(err.message, "error");
+  } finally {
+    pendingFavoriteIds.delete(photoId);
   }
 }
 
 async function setSelectedFavorite(favorite) {
+  if (selectedFavoritePending) return;
   const ids = Array.from(selectedIds);
   if (!ids.length) return;
+  const previousPhotos = ids
+    .map((id) => getCurrentPhoto(id))
+    .filter((photo) => photo !== null);
+  if (!previousPhotos.length) return;
+  selectedFavoritePending = true;
   setAppError("");
+  for (const photo of previousPhotos) {
+    applyPhotoUpdateLocally({ ...photo, favorite });
+  }
   try {
     await api("/api/photos/batch-favorite", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids, favorite }),
     });
+    schedulePlacesRefresh();
     showToast(favorite ? `已收藏 ${ids.length} 张照片` : `已取消收藏 ${ids.length} 张照片`);
-    await Promise.all([loadPhotos(currentPage, true), loadPlaces()]);
   } catch (err) {
-    setAppError(err.message);
+    for (const photo of previousPhotos) applyPhotoUpdateLocally(photo);
     showToast(err.message, "error");
+  } finally {
+    selectedFavoritePending = false;
   }
 }
 
@@ -1869,22 +2029,8 @@ function renderLightboxPhoto() {
   const photo = lightboxPhotos[lightboxIndex];
   if (!photo) return;
   lightboxPhoto = photo;
-  const image = $("lightbox-image");
-  image.src = photo.display_url || "";
-  image.alt = photo.caption || photo.location || photo.filename;
-  $("lightbox-title").textContent = photo.location || photo.caption || photo.filename;
-  const details = [];
-  const date = formatPhotoDate(photo.created_at);
-  if (date) details.push(date);
-  if (photo.location && photo.caption) details.push(photo.caption);
-  if (!details.length) details.push(photo.filename);
-  $("lightbox-caption").textContent = details.join(" · ");
-  const favoriteButton = $("lightbox-favorite");
-  const isFavorite = Boolean(photo.favorite);
-  favoriteButton.textContent = isFavorite ? "♥ 已收藏" : "♡ 收藏";
-  favoriteButton.classList.toggle("active", isFavorite);
-  favoriteButton.setAttribute("aria-pressed", String(isFavorite));
-  favoriteButton.setAttribute("aria-label", isFavorite ? "取消收藏当前照片" : "收藏当前照片");
+  $("lightbox-image").src = photo.display_url || "";
+  updateLightboxDetails(photo);
   const multiple = lightboxPhotos.length > 1;
   $("lightbox-counter").textContent = multiple ? `${lightboxIndex + 1} / ${lightboxPhotos.length}` : "";
   $("lightbox-prev").classList.toggle("hidden", !multiple);
@@ -2411,7 +2557,6 @@ function openLocationEditor(photos) {
   locationEditor.ids = photos.map((photo) => photo.id);
   locationEditor.geo = initialGeo;
   locationEditor.source = "manual";
-  locationEditor.saving = false;
   locationEditor.reverseToken += 1;
   locationEditor.searchToken += 1;
 
@@ -2447,7 +2592,6 @@ function closeLocationModal() {
   locationEditor.reverseToken += 1;
   locationEditor.searchToken += 1;
   locationEditor.ids = [];
-  locationEditor.saving = false;
   $("location-save-btn").disabled = false;
   $("location-modal-error").textContent = "";
   $("location-search-results").classList.add("hidden");
@@ -2484,7 +2628,6 @@ function parseTagInput(value) {
 }
 
 async function saveLocationEditor() {
-  if (locationEditor.saving) return;
   $("location-modal-error").textContent = "";
   const locationText = $("location-edit-text").value.trim();
   const latText = $("location-edit-lat").value.trim();
@@ -2519,35 +2662,46 @@ async function saveLocationEditor() {
     geo,
     source,
   };
-  const single = locationEditor.ids.length === 1;
-  locationEditor.saving = true;
-  $("location-save-btn").disabled = true;
+  const ids = [...locationEditor.ids];
+  const single = ids.length === 1;
+  const previousPhotos = ids
+    .map((id) => getCurrentPhoto(id))
+    .filter((photo) => photo !== null);
+  const caption = single ? $("photo-edit-caption").value.trim() : null;
+  const tags = single ? parseTagInput($("photo-edit-tags").value) : null;
+  const optimisticUpdates = previousPhotos.map((photo) => ({
+    ...photo,
+    location: hasLocation ? locationText : null,
+    geo,
+    location_source: source,
+    ...(single ? { caption, tags } : {}),
+  }));
+  for (const updated of optimisticUpdates) {
+    applyPhotoUpdateLocally(updated);
+  }
+  closeLightbox();
+  closeLocationModal();
+  setAppError("");
   try {
     if (single) {
-      await api(`/api/photos/${locationEditor.ids[0]}`, {
+      const updated = await api(`/api/photos/${ids[0]}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...payload,
-          caption: $("photo-edit-caption").value.trim(),
-          tags: parseTagInput($("photo-edit-tags").value),
-        }),
+        body: JSON.stringify({ ...payload, caption, tags }),
       });
+      applyPhotoUpdateLocally(updated);
     } else {
       await api("/api/photos/batch-location", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: locationEditor.ids, ...payload }),
+        body: JSON.stringify({ ids, ...payload }),
       });
     }
+    schedulePlacesRefresh();
     showToast(single ? "信息已更新" : "地点已更新");
-    closeLightbox();
-    closeLocationModal();
-    await Promise.all([loadPhotos(currentPage, true), loadPlaces()]);
   } catch (err) {
-    $("location-modal-error").textContent = err.message;
-    locationEditor.saving = false;
-    $("location-save-btn").disabled = false;
+    for (const photo of previousPhotos) applyPhotoUpdateLocally(photo);
+    showToast(err.message, "error");
   }
 }
 
@@ -2831,7 +2985,7 @@ $("lightbox-edit-info").addEventListener("click", () => {
   if (lightboxPhoto) openLocationEditor([lightboxPhoto]);
 });
 $("lightbox-favorite").addEventListener("click", () => {
-  if (lightboxPhoto) setPhotoFavorite(lightboxPhoto, !lightboxPhoto.favorite);
+  if (lightboxPhoto) setPhotoFavorite(lightboxPhoto.id, !lightboxPhoto.favorite);
 });
 $("favorite-selected").addEventListener("click", () => {
   const selectedPhotos = currentPhotos.filter((photo) => selectedIds.has(photo.id));
@@ -2911,16 +3065,17 @@ document.addEventListener("keydown", (event) => {
 
 async function checkSession() {
   setSplashMode("login");
-  const [authenticated] = await Promise.all([
-    api("/api/session")
-      .then(() => true)
-      .catch(() => false),
-    waitSplashAdvance(LOGIN_SPLASH_MIN_MS),
-  ]);
+  const splashDelay = waitSplashAdvance(LOGIN_SPLASH_MIN_MS);
+  const authenticated = await api("/api/session")
+    .then(() => true)
+    .catch(() => false);
   if (authenticated) {
-    showApp();
+    showApp({ hideSplash: false });
+    await splashDelay;
+    hideSplash();
     return;
   }
+  await splashDelay;
   showLogin();
   hideSplash();
 }
