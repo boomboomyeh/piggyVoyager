@@ -24,6 +24,7 @@ from app.service.album_service import AlbumService
 from app.service.photo_service import (
     InvalidLocationUpdateError,
     PhotoService,
+    PhotoUpdate,
     UploadConfirmationError,
 )
 
@@ -40,6 +41,7 @@ async def list_photos(
     start: AwareDatetime | None = None,
     end: AwareDatetime | None = None,
     format: ImageFormat | None = None,
+    favorite: bool | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> dict:
@@ -50,6 +52,7 @@ async def list_photos(
         start=start,
         end=end,
         source_format=format,
+        favorite=favorite,
     )
     matched = album.list_photos(query, limit=limit, offset=offset)
     return {"data": await photos.present_photos(matched)}
@@ -63,6 +66,34 @@ class LocationUpdateRequest(BaseModel):
 
 class BatchLocationUpdateRequest(LocationUpdateRequest):
     ids: list[UUID] = Field(min_length=1)
+
+
+class PhotoUpdateRequest(BaseModel):
+    location: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=200)] = None
+    geo: GeoPoint | None = None
+    source: EditableLocationSource | None = None
+    caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    tags: list[str] | None = None
+    favorite: bool | None = None
+
+
+class BatchFavoriteRequest(BaseModel):
+    ids: list[UUID] = Field(min_length=1)
+    favorite: bool
+
+
+@router.patch("/batch-favorite")
+async def update_photos_favorite_batch(
+    body: BatchFavoriteRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    updated, missing = await photos.update_favorites(body.ids, favorite=body.favorite)
+    return {
+        "data": {
+            "updated": [str(photo.id) for photo in updated],
+            "missing": [str(photo_id) for photo_id in missing],
+        }
+    }
 
 
 @router.patch("/batch-location")
@@ -99,23 +130,28 @@ async def get_photo(
 
 
 @router.patch("/{photo_id}")
-async def update_photo_location(
+async def update_photo(
     photo_id: UUID,
-    body: LocationUpdateRequest,
+    body: PhotoUpdateRequest,
     photos: Annotated[PhotoService, Depends(get_photo_service)],
 ) -> dict:
+    fields = body.model_fields_set
+    update = PhotoUpdate(
+        caption=(body.caption or "") if "caption" in fields else None,
+        tags=(body.tags or []) if "tags" in fields else None,
+        favorite=body.favorite if "favorite" in fields else None,
+        location_set=bool({"location", "geo", "source"} & fields),
+        location=body.location,
+        geo=body.geo,
+        source=body.source,
+    )
     try:
-        updated, _ = await photos.update_locations(
-            [photo_id],
-            location=body.location,
-            geo=body.geo,
-            source=body.source,
-        )
+        updated = await photos.update_photo(photo_id, update)
     except InvalidLocationUpdateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if not updated:
+    if updated is None:
         raise HTTPException(status_code=404, detail="照片不存在")
-    return {"data": await photos.present_photo(updated[0])}
+    return {"data": await photos.present_photo(updated)}
 
 
 @router.get("/{photo_id}/content")

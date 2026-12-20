@@ -305,12 +305,78 @@ def test_patch_photo_location_and_clear(client: TestClient) -> None:
     assert photo["geo"] == {"latitude": 35.6762, "longitude": 139.6503}
     assert photo["location_source"] == "map"
 
-    cleared = client.patch(f"/api/photos/{photo_id}", json={})
+    unchanged = client.patch(f"/api/photos/{photo_id}", json={})
+    assert unchanged.status_code == 200
+    assert unchanged.json()["data"]["location"] == "Tokyo"
+
+    cleared = client.patch(
+        f"/api/photos/{photo_id}",
+        json={"location": None, "geo": None, "source": None},
+    )
     assert cleared.status_code == 200
     data = cleared.json()["data"]
     assert data["location"] is None
     assert data["geo"] is None
     assert data["location_source"] is None
+
+
+def test_patch_photo_info_and_favorite(client: TestClient) -> None:
+    _login(client)
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
+        data={"location": "Tokyo", "tags": "old", "caption": "old note"},
+    )
+    photo_id = upload.json()["data"]["id"]
+
+    resp = client.patch(
+        f"/api/photos/{photo_id}",
+        json={
+            "caption": "  海边日落  ",
+            "tags": ["Tokyo", " 日落 ", "Tokyo", ""],
+            "favorite": True,
+        },
+    )
+    assert resp.status_code == 200
+    photo = resp.json()["data"]
+    assert photo["caption"] == "海边日落"
+    assert photo["tags"] == ["Tokyo", "日落"]
+    assert photo["favorite"] is True
+    assert photo["location"] == "Tokyo"
+
+    toggled = client.patch(f"/api/photos/{photo_id}", json={"favorite": False})
+    assert toggled.status_code == 200
+    assert toggled.json()["data"]["favorite"] is False
+    assert toggled.json()["data"]["caption"] == "海边日落"
+
+    cleared = client.patch(f"/api/photos/{photo_id}", json={"caption": None, "tags": []})
+    assert cleared.status_code == 200
+    assert cleared.json()["data"]["caption"] == ""
+    assert cleared.json()["data"]["tags"] == []
+
+
+def test_batch_favorite_and_favorite_filter(client: TestClient) -> None:
+    _login(client)
+    ids = []
+    for i in range(2):
+        upload = client.post(
+            "/api/photos",
+            files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
+        )
+        ids.append(upload.json()["data"]["id"])
+
+    resp = client.patch(
+        "/api/photos/batch-favorite",
+        json={"ids": [*ids, "12345678-1234-5678-1234-567812345678"], "favorite": True},
+    )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert sorted(data["updated"]) == sorted(ids)
+    assert data["missing"] == ["12345678-1234-5678-1234-567812345678"]
+
+    favorite_only = client.get("/api/photos", params={"favorite": "true"}).json()["data"]
+    assert sorted(photo["id"] for photo in favorite_only) == sorted(ids)
+    assert client.get("/api/photos", params={"favorite": "false"}).json()["data"] == []
 
 
 def test_patch_photo_location_requires_source(client: TestClient) -> None:

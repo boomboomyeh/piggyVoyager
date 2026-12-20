@@ -69,6 +69,7 @@ def test_deserialize_legacy_photo_without_geo_fields() -> None:
     (photo,) = deserialize_album(payload).all()
     assert photo.geo is None
     assert photo.location_source is None
+    assert photo.favorite is False
 
 
 def test_load_missing_index_returns_empty_album() -> None:

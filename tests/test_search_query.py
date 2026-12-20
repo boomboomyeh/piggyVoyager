@@ -12,6 +12,7 @@ def test_search_query_defaults_all_none() -> None:
     assert query.location is None
     assert query.start is None
     assert query.end is None
+    assert query.favorite is None
 
 
 def test_search_query_rejects_naive_datetime() -> None:

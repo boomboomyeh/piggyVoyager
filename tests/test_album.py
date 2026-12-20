@@ -16,6 +16,8 @@ def _photo(
     tags: list[str] | None = None,
     caption: str = "",
     filename: str = "IMG.jpg",
+    favorite: bool = False,
+    thumb_key: str | None = None,
 ) -> Photo:
     return Photo(
         id=uuid4(),
@@ -25,6 +27,8 @@ def _photo(
         location=location,
         tags=tags or [],
         caption=caption,
+        favorite=favorite,
+        thumb_key=thumb_key,
     )
 
 
@@ -109,6 +113,36 @@ def test_search_combines_conditions_with_and() -> None:
 def test_search_empty_query_returns_all() -> None:
     album = Album([_photo(), _photo(), _photo()])
     assert len(album.search(SearchQuery())) == 3
+
+
+def test_search_filters_favorites() -> None:
+    album = Album(
+        [
+            _photo(filename="normal.jpg"),
+            _photo(filename="liked.jpg", favorite=True),
+        ]
+    )
+    assert [photo.filename for photo in album.search(SearchQuery(favorite=True))] == ["liked.jpg"]
+    assert [photo.filename for photo in album.search(SearchQuery(favorite=False))] == ["normal.jpg"]
+
+
+def test_place_cover_prefers_favorite_photo_with_thumbnail() -> None:
+    older_favorite = _photo(
+        created_at=_dt(2024, 8, 1),
+        location="Tokyo",
+        favorite=True,
+        thumb_key="favorite.thumb.webp",
+        filename="favorite.jpg",
+    )
+    newer_normal = _photo(
+        created_at=_dt(2024, 8, 2),
+        location="Tokyo",
+        thumb_key="normal.thumb.webp",
+        filename="normal.jpg",
+    )
+    summary = Album([older_favorite, newer_normal]).place_summaries()[0]
+    assert summary.cover is not None
+    assert summary.cover.filename == "favorite.jpg"
 
 
 def test_empty_album() -> None:

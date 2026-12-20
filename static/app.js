@@ -11,7 +11,8 @@ const OVERVIEW_SLIDE_INTERVAL_MS = 3000;
 const OVERVIEW_DOT_LIMIT = 12;
 const OVERVIEW_ALL_KEY = "__all_memories__";
 const LOGIN_SPLASH_MIN_MS = 720;
-const WELCOME_SPLASH_MS = 2000;
+const WELCOME_SPLASH_LOAD_TIMEOUT_MS = 7000;
+const WELCOME_IMAGE_TIMEOUT_MS = 5000;
 const SPLASH_EXIT_MS = 260;
 const PET_SIZE = 92;
 const PET_MARGIN = 16;
@@ -241,31 +242,77 @@ function finishWelcomeSplash() {
   hideSplash();
 }
 
-async function fetchWelcomeSplashPhotos() {
-  try {
-    const photos = (await api("/api/photos?limit=100&offset=0")) || [];
-    const previewable = photos.filter((photo) => photo.thumb_url || photo.display_url);
-    for (let i = previewable.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [previewable[i], previewable[j]] = [previewable[j], previewable[i]];
-    }
-    return previewable.slice(0, 3);
-  } catch {
-    return [];
+function shuffleList(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
   }
+  return copy;
+}
+
+function previewablePhotos(photos) {
+  return photos.filter((photo) => photo.thumb_url || photo.display_url);
+}
+
+async function fetchWelcomeSplashPhotos() {
+  const selected = [];
+  try {
+    const favorites = (await api("/api/photos?favorite=true&limit=100&offset=0")) || [];
+    selected.push(...shuffleList(previewablePhotos(favorites)).slice(0, 3));
+  } catch {
+    // Fall back to random photos when favorites are unavailable.
+  }
+  if (selected.length === 3) return selected;
+  const photos = (await api("/api/photos?limit=100&offset=0")) || [];
+  const selectedIds = new Set(selected.map((photo) => photo.id));
+  const fallback = shuffleList(
+    previewablePhotos(photos).filter((photo) => !selectedIds.has(photo.id)),
+  );
+  selected.push(...fallback.slice(0, 3 - selected.length));
+  return selected;
+}
+
+function preloadWelcomeSplashImage(photo) {
+  const source = photo.display_url || photo.thumb_url;
+  if (!source) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    const image = new Image();
+    const finish = (loaded) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      image.onload = null;
+      image.onerror = null;
+      resolve(loaded);
+    };
+    timer = setTimeout(() => finish(false), WELCOME_IMAGE_TIMEOUT_MS);
+    image.onload = () => finish(true);
+    image.onerror = () => finish(false);
+    image.src = source;
+  });
+}
+
+async function preloadWelcomeSplashPhotos(photos) {
+  const results = await Promise.all(
+    photos.map(async (photo) => ({
+      photo,
+      loaded: await preloadWelcomeSplashImage(photo),
+    })),
+  );
+  return results.filter((item) => item.loaded).map((item) => item.photo);
 }
 
 function renderWelcomeSplashPhotos(photos) {
   const container = $("welcome-splash-photos");
   container.innerHTML = "";
-  const note = $("welcome-splash-note");
   if (!photos.length) {
     container.classList.add("hidden");
-    note.textContent = "相册里还没有照片，先去记录第一段旅途吧。";
     return;
   }
   container.classList.remove("hidden");
-  note.textContent = "正在翻开我们的相册…";
   for (const photo of photos) {
     const card = document.createElement("figure");
     card.className = "splash-postcard";
@@ -273,6 +320,12 @@ function renderWelcomeSplashPhotos(photos) {
     image.src = photo.display_url || photo.thumb_url;
     image.alt = "";
     card.appendChild(image);
+    if (photo.favorite) {
+      const favorite = document.createElement("span");
+      favorite.className = "splash-postcard-favorite";
+      favorite.textContent = "♥";
+      card.appendChild(favorite);
+    }
     const caption = document.createElement("figcaption");
     caption.className = "splash-postcard-caption";
     const captionText = photo.caption || photo.location || "我们的旅行回忆";
@@ -293,6 +346,20 @@ function renderWelcomeSplashPhotos(photos) {
   }
 }
 
+function setWelcomeSplashLoading() {
+  const enter = $("welcome-splash-enter");
+  enter.disabled = true;
+  enter.classList.remove("ready");
+  enter.textContent = "正在翻开我们的相册…";
+}
+
+function setWelcomeSplashReady() {
+  const enter = $("welcome-splash-enter");
+  enter.disabled = false;
+  enter.classList.add("ready");
+  enter.textContent = "进入我们的相册";
+}
+
 function showWelcomeSplash() {
   const token = ++welcomeSplashToken;
   if (welcomeSplashTimer) clearTimeout(welcomeSplashTimer);
@@ -300,15 +367,24 @@ function showWelcomeSplash() {
   const photos = $("welcome-splash-photos");
   photos.innerHTML = "";
   photos.classList.add("hidden");
-  $("welcome-splash-note").textContent = "正在翻开我们的相册…";
-  splashAdvance = finishWelcomeSplash;
-  welcomeSplashTimer = setTimeout(() => {
-    welcomeSplashTimer = null;
-    if (token === welcomeSplashToken) finishWelcomeSplash();
-  }, splashDuration(WELCOME_SPLASH_MS, 500));
-  fetchWelcomeSplashPhotos().then((items) => {
+  setWelcomeSplashLoading();
+  const loadPhotos = fetchWelcomeSplashPhotos()
+    .then((items) => preloadWelcomeSplashPhotos(items))
+    .catch(() => []);
+  const timeout = new Promise((resolve) => {
+    welcomeSplashTimer = setTimeout(() => {
+      welcomeSplashTimer = null;
+      resolve(null);
+    }, WELCOME_SPLASH_LOAD_TIMEOUT_MS);
+  });
+  Promise.race([loadPhotos, timeout]).then((items) => {
     if (token !== welcomeSplashToken || splashMode !== "welcome") return;
-    renderWelcomeSplashPhotos(items);
+    if (welcomeSplashTimer) {
+      clearTimeout(welcomeSplashTimer);
+      welcomeSplashTimer = null;
+    }
+    renderWelcomeSplashPhotos(items || []);
+    setWelcomeSplashReady();
   });
 }
 
@@ -968,7 +1044,15 @@ async function loadOverviewPhotos(place, preservePhotoId = null) {
         )
       : photos;
     const previewable = matched.filter((photo) => photo.display_url || photo.thumb_url);
-    const slides = place ? previewable.slice(0, 12) : previewable;
+    const slides = place
+      ? [...previewable]
+          .sort(
+            (left, right) =>
+              Number(Boolean(right.favorite)) - Number(Boolean(left.favorite)) ||
+              new Date(left.created_at).getTime() - new Date(right.created_at).getTime(),
+          )
+          .slice(0, 12)
+      : previewable;
     overviewSlidePhotos = slides;
     overviewSlideIndex = 0;
     if (preservePhotoId) {
@@ -1631,8 +1715,8 @@ function renderPhotos(photos) {
     deleteButton.addEventListener("click", () => deletePhoto(photo));
     const editButton = document.createElement("button");
     editButton.className = "edit-single";
-    editButton.textContent = "改地点";
-    editButton.setAttribute("aria-label", `编辑 ${photo.filename} 的地点`);
+    editButton.textContent = "编辑信息";
+    editButton.setAttribute("aria-label", `编辑 ${photo.filename} 的信息`);
     editButton.addEventListener("click", () => openLocationEditor([photo]));
     const cardButtons = document.createElement("div");
     cardButtons.className = "card-buttons";
@@ -1686,15 +1770,76 @@ function renderPhotos(photos) {
       note.textContent = photo.caption;
       caption.appendChild(note);
     }
+    const metaRow = document.createElement("div");
+    metaRow.className = "photo-meta-row";
     const date = formatPhotoDate(photo.created_at);
     if (date) {
       const meta = document.createElement("span");
       meta.className = "photo-meta";
       meta.textContent = date;
-      caption.appendChild(meta);
+      metaRow.appendChild(meta);
     }
+    const favoriteButton = document.createElement("button");
+    favoriteButton.type = "button";
+    favoriteButton.className = photo.favorite ? "favorite-toggle active" : "favorite-toggle";
+    favoriteButton.textContent = photo.favorite ? "♥" : "♡";
+    favoriteButton.setAttribute("aria-pressed", String(Boolean(photo.favorite)));
+    favoriteButton.setAttribute(
+      "aria-label",
+      photo.favorite ? `取消收藏 ${photo.filename}` : `收藏 ${photo.filename}`,
+    );
+    favoriteButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setPhotoFavorite(photo, !photo.favorite);
+    });
+    metaRow.appendChild(favoriteButton);
+    caption.appendChild(metaRow);
     card.appendChild(caption);
     grid.appendChild(card);
+  }
+}
+
+function replacePhotoInLists(updated) {
+  currentPhotos = currentPhotos.map((photo) => (photo.id === updated.id ? updated : photo));
+  lightboxPhotos = lightboxPhotos.map((photo) => (photo.id === updated.id ? updated : photo));
+  if (lightboxPhoto && lightboxPhoto.id === updated.id) lightboxPhoto = updated;
+}
+
+async function setPhotoFavorite(photo, favorite) {
+  setAppError("");
+  try {
+    const updated = await api(`/api/photos/${photo.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ favorite }),
+    });
+    replacePhotoInLists(updated);
+    renderPhotos(currentPhotos);
+    updateSelectionBar();
+    if (lightboxPhoto && lightboxPhoto.id === updated.id) renderLightboxPhoto();
+    await loadPlaces();
+    showToast(favorite ? "已收藏" : "已取消收藏");
+  } catch (err) {
+    setAppError(err.message);
+    showToast(err.message, "error");
+  }
+}
+
+async function setSelectedFavorite(favorite) {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return;
+  setAppError("");
+  try {
+    await api("/api/photos/batch-favorite", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids, favorite }),
+    });
+    showToast(favorite ? `已收藏 ${ids.length} 张照片` : `已取消收藏 ${ids.length} 张照片`);
+    await Promise.all([loadPhotos(currentPage, true), loadPlaces()]);
+  } catch (err) {
+    setAppError(err.message);
+    showToast(err.message, "error");
   }
 }
 
@@ -1734,6 +1879,12 @@ function renderLightboxPhoto() {
   if (photo.location && photo.caption) details.push(photo.caption);
   if (!details.length) details.push(photo.filename);
   $("lightbox-caption").textContent = details.join(" · ");
+  const favoriteButton = $("lightbox-favorite");
+  const isFavorite = Boolean(photo.favorite);
+  favoriteButton.textContent = isFavorite ? "♥ 已收藏" : "♡ 收藏";
+  favoriteButton.classList.toggle("active", isFavorite);
+  favoriteButton.setAttribute("aria-pressed", String(isFavorite));
+  favoriteButton.setAttribute("aria-label", isFavorite ? "取消收藏当前照片" : "收藏当前照片");
   const multiple = lightboxPhotos.length > 1;
   $("lightbox-counter").textContent = multiple ? `${lightboxIndex + 1} / ${lightboxPhotos.length}` : "";
   $("lightbox-prev").classList.toggle("hidden", !multiple);
@@ -1789,8 +1940,14 @@ function updateSelectionBar() {
   $("selection-bar").classList.toggle("hidden", !visible);
   document.body.classList.toggle("has-selection-bar", visible);
   const count = selectedIds.size;
+  const selectedPhotos = currentPhotos.filter((photo) => selectedIds.has(photo.id));
+  const allFavorite =
+    selectedPhotos.length > 0 && selectedPhotos.every((photo) => Boolean(photo.favorite));
   $("selected-count").textContent = `已选 ${count} 张`;
+  $("edit-location-selected").textContent = count > 1 ? "批量改地点" : "编辑信息";
+  $("favorite-selected").textContent = allFavorite ? "取消收藏" : "收藏所选";
   $("edit-location-selected").disabled = count === 0;
+  $("favorite-selected").disabled = count === 0;
   $("delete-selected").disabled = count === 0;
   $("download-selected").disabled = count === 0;
   const selectAll = $("select-all");
@@ -2258,14 +2415,19 @@ function openLocationEditor(photos) {
   locationEditor.reverseToken += 1;
   locationEditor.searchToken += 1;
 
+  const single = photos.length === 1;
+  $("photo-edit-fields").classList.toggle("hidden", !single);
+  $("photo-edit-caption").value = single ? first.caption || "" : "";
+  $("photo-edit-tags").value = single ? (first.tags || []).join(", ") : "";
   $("location-edit-text").value = allSameLocation ? first.location || "" : "";
   $("location-edit-lat").value = initialGeo ? formatCoord(initialGeo.latitude) : "";
   $("location-edit-lng").value = initialGeo ? formatCoord(initialGeo.longitude) : "";
   $("location-search-input").value = "";
   $("location-search-results").classList.add("hidden");
   $("location-search-results").innerHTML = "";
-  $("location-modal-title").textContent =
-    photos.length === 1 ? "编辑地点" : `编辑地点（${photos.length} 张）`;
+  $("location-modal-title").textContent = single
+    ? "编辑信息"
+    : `批量改地点（${photos.length} 张）`;
   const mismatch = photos.length > 1 && (!allSameLocation || !allSameGeo);
   $("location-modal-hint").textContent = mismatch
     ? "所选照片的地点不完全一致，保存后将统一覆盖。"
@@ -2310,6 +2472,17 @@ function clearLocationEditor() {
   }
 }
 
+function parseTagInput(value) {
+  return Array.from(
+    new Set(
+      value
+        .split(/[,，]/)
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
 async function saveLocationEditor() {
   if (locationEditor.saving) return;
   $("location-modal-error").textContent = "";
@@ -2346,14 +2519,19 @@ async function saveLocationEditor() {
     geo,
     source,
   };
+  const single = locationEditor.ids.length === 1;
   locationEditor.saving = true;
   $("location-save-btn").disabled = true;
   try {
-    if (locationEditor.ids.length === 1) {
+    if (single) {
       await api(`/api/photos/${locationEditor.ids[0]}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          caption: $("photo-edit-caption").value.trim(),
+          tags: parseTagInput($("photo-edit-tags").value),
+        }),
       });
     } else {
       await api("/api/photos/batch-location", {
@@ -2362,7 +2540,7 @@ async function saveLocationEditor() {
         body: JSON.stringify({ ids: locationEditor.ids, ...payload }),
       });
     }
-    showToast("地点已更新");
+    showToast(single ? "信息已更新" : "地点已更新");
     closeLightbox();
     closeLocationModal();
     await Promise.all([loadPhotos(currentPage, true), loadPlaces()]);
@@ -2649,8 +2827,17 @@ $("lightbox-next").addEventListener("click", (event) => {
   event.stopPropagation();
   stepLightbox(1);
 });
-$("lightbox-edit-location").addEventListener("click", () => {
+$("lightbox-edit-info").addEventListener("click", () => {
   if (lightboxPhoto) openLocationEditor([lightboxPhoto]);
+});
+$("lightbox-favorite").addEventListener("click", () => {
+  if (lightboxPhoto) setPhotoFavorite(lightboxPhoto, !lightboxPhoto.favorite);
+});
+$("favorite-selected").addEventListener("click", () => {
+  const selectedPhotos = currentPhotos.filter((photo) => selectedIds.has(photo.id));
+  const allFavorite =
+    selectedPhotos.length > 0 && selectedPhotos.every((photo) => Boolean(photo.favorite));
+  setSelectedFavorite(!allFavorite);
 });
 $("lightbox").addEventListener("click", (event) => {
   if (event.target === $("lightbox")) closeLightbox();
@@ -2731,18 +2918,23 @@ async function checkSession() {
     waitSplashAdvance(LOGIN_SPLASH_MIN_MS),
   ]);
   if (authenticated) {
-    showApp({ welcomeSplash: true });
+    showApp();
     return;
   }
   showLogin();
   hideSplash();
 }
 
-$("splash-screen").addEventListener("click", skipSplash);
+$("splash-screen").addEventListener("click", () => {
+  if (splashMode === "login") skipSplash();
+});
+$("welcome-splash-enter").addEventListener("click", () => {
+  if (!$("welcome-splash-enter").disabled) finishWelcomeSplash();
+});
 document.addEventListener(
   "keydown",
   (event) => {
-    if (!splashMode) return;
+    if (splashMode !== "login") return;
     if (event.key !== "Escape" && event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     skipSplash();

@@ -28,6 +28,7 @@ class Photo(BaseModel):
     location_source: LocationSource | None = None
     tags: list[str] = Field(default_factory=list)
     caption: str = ""
+    favorite: bool = False
     created_at: AwareDatetime = Field(default_factory=_utc_now)
     updated_at: AwareDatetime = Field(default_factory=_utc_now)
     source_format: ImageFormat | None = None
