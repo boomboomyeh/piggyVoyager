@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="平静">
+  <circle cx="48" cy="48" r="43" fill="#99b9d9" stroke="#3e5065" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#3e5065" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M29 42 Q35 44 41 42"/>
+<path d="M55 42 Q61 44 67 42"/>
+<path d="M39 58 Q48 61 57 58"/>
+  </g>
+</svg>

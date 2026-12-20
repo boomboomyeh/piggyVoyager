@@ -14,3 +14,21 @@ class R2PhotoStorage:
 
     async def get_photo(self, key: str) -> tuple[AsyncIterator[bytes], str] | None:
         return await self._client.get_stream(key)
+
+    async def read_photo(self, key: str) -> tuple[bytes, str] | None:
+        return await self._client.get(key)
+
+    async def read_photo_prefix(self, key: str, max_bytes: int) -> bytes | None:
+        return await self._client.get_prefix(key, max_bytes)
+
+    async def head_photo(self, key: str) -> tuple[int, str] | None:
+        return await self._client.head(key)
+
+    async def delete_photo(self, key: str) -> None:
+        await self._client.delete(key)
+
+    async def presign_get(self, key: str, expires_in: int) -> str:
+        return await self._client.presign_get(key, expires_in)
+
+    async def presign_put(self, key: str, content_type: str, expires_in: int) -> str:
+        return await self._client.presign_put(key, content_type, expires_in)

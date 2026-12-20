@@ -5,9 +5,12 @@ from fastapi import Depends, HTTPException, Request
 from app.config import Settings
 from app.service.album_service import AlbumService
 from app.service.auth_service import AuthService
+from app.service.geo_service import GeoService
+from app.service.login_rate_limiter import LoginRateLimiter
 from app.service.photo_service import PhotoService
 
 COOKIE_NAME = "piggyvoyager_session"
+PENDING_COOKIE_NAME = "piggyvoyager_2fa"
 
 
 def get_settings(request: Request) -> Settings:
@@ -24,6 +27,14 @@ def get_album_service(request: Request) -> AlbumService:
 
 def get_photo_service(request: Request) -> PhotoService:
     return request.app.state.photo_service
+
+
+def get_geo_service(request: Request) -> GeoService:
+    return request.app.state.geo_service
+
+
+def get_login_rate_limiter(request: Request) -> LoginRateLimiter:
+    return request.app.state.login_rate_limiter
 
 
 def get_current_session(

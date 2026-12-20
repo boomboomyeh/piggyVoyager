@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="无聊">
+  <circle cx="48" cy="48" r="43" fill="#c9c4b6" stroke="#5a564b" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#5a564b" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M28 39 H42"/>
+<path d="M54 39 H68"/>
+<path d="M34 44 Q35 45 36 44"/>
+<path d="M60 44 Q61 45 62 44"/>
+<path d="M40 60 H56"/>
+  </g>
+</svg>

@@ -2,44 +2,315 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#A83257">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PiggyVoyager">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>PiggyVoyager</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="preload" as="image" href="/mascots/IMG_3992.gif">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="splash-active">
+  <div id="splash-screen" class="splash-screen" role="status" aria-live="polite" aria-label="正在打开 PiggyVoyager">
+    <div id="login-splash" class="splash-panel splash-login">
+      <div class="splash-mascot-frame">
+        <img src="/mascots/IMG_3992.gif" width="240" height="240" alt="">
+      </div>
+      <p class="splash-brand">PiggyVoyager</p>
+      <p class="splash-tagline">只属于我们的小相册</p>
+    </div>
+    <div id="welcome-splash" class="splash-panel splash-welcome hidden">
+      <div class="splash-welcome-copy">
+        <p class="splash-welcome-kicker">PIGGYVOYAGER · OUR TRAVEL ATLAS</p>
+        <h2 class="splash-welcome-title">世界很大，<br><span>我们的小小足迹。</span></h2>
+        <button id="welcome-splash-enter" class="splash-welcome-enter" type="button" disabled>正在翻开我们的相册…</button>
+      </div>
+      <div id="welcome-splash-photos" class="splash-photos" aria-hidden="true"></div>
+    </div>
+  </div>
+
   <div id="login-view">
     <div class="login-card">
-      <h1>🐷 PiggyVoyager</h1>
+      <h1 class="brand-title"><img class="brand-icon" src="/icons/icon-192.png" width="44" height="44" alt=""><span>PiggyVoyager</span></h1>
       <p class="subtitle">只属于我们的小相册</p>
-      <input id="password" type="password" placeholder="输入我们的暗号" autocomplete="current-password">
-      <button id="login-btn">进入</button>
+      <div id="password-step">
+        <input id="password" type="password" placeholder="输入我们的暗号" autocomplete="current-password" aria-label="相册口令">
+        <button id="login-btn">进入</button>
+      </div>
+      <div id="totp-step" class="hidden">
+        <p class="subtitle">请输入身份验证器中的 6 位验证码</p>
+        <input id="totp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" aria-label="6 位验证码">
+        <button id="totp-btn">验证</button>
+        <button id="totp-back-btn" class="secondary-link">返回输入口令</button>
+      </div>
       <p id="login-error" class="error"></p>
     </div>
   </div>
 
   <div id="app-view" class="hidden">
     <header>
-      <h1>🐷 PiggyVoyager</h1>
+      <h1 class="brand-title"><img class="brand-icon" src="/icons/icon-192.png" width="30" height="30" alt=""><span>PiggyVoyager</span></h1>
       <div class="search-bar">
-        <input id="search-input" type="text" placeholder="搜索关键词 / 地点 / 时间...">
+        <input id="search-input" type="text" placeholder="搜索地点、城市、碎碎念、心情..." aria-label="搜索地点、城市、碎碎念、心情">
         <button id="search-btn">搜索</button>
       </div>
       <button id="upload-btn">上传照片</button>
       <button id="logout-btn">退出</button>
     </header>
 
-    <div id="upload-form" class="hidden">
-      <input id="file" type="file" accept="image/*">
-      <input id="location" type="text" placeholder="地点（如：东京·浅草寺）">
-      <input id="tags" type="text" placeholder="标签（逗号分隔）">
-      <input id="caption" type="text" placeholder="想说的话">
-      <button id="submit-upload">上传</button>
-      <button id="cancel-upload">取消</button>
+    <section id="places-section" class="places-section">
+      <div class="section-heading">
+        <div>
+          <h2>我们的旅行足迹</h2>
+          <p class="places-subtitle">从一起走过的城市和目的地开始，重温旅途。</p>
+        </div>
+        <div class="places-heading-actions">
+          <button id="show-all-photos" class="ghost-btn hidden" type="button">查看全部足迹</button>
+          <div id="places-view-switch" class="view-switch hidden" role="group" aria-label="旅行足迹视图">
+            <button id="places-view-overview" class="active" type="button" aria-pressed="true">足迹总览</button>
+            <button id="places-view-cards" type="button" aria-pressed="false">卡片</button>
+          </div>
+        </div>
+      </div>
+      <div id="places-grid" class="places-grid"></div>
+      <p id="places-empty" class="hint hidden">还没有带地点的照片，上传后会自动记录足迹。</p>
+      <div id="places-overview" class="places-overview hidden">
+        <div class="overview-stats" aria-label="足迹统计">
+          <div class="overview-stat">
+            <strong id="overview-stat-places">0</strong>
+            <span>个地点</span>
+          </div>
+          <div class="overview-stat">
+            <strong id="overview-stat-photos">0</strong>
+            <span>张照片</span>
+          </div>
+          <div class="overview-stat">
+            <strong id="overview-stat-range">—</strong>
+            <span>时间跨度</span>
+          </div>
+          <div class="overview-stat">
+            <strong id="overview-stat-unplaced">0</strong>
+            <span>张未标记</span>
+          </div>
+        </div>
+        <div class="overview-layout">
+          <div class="overview-map-panel">
+            <div id="places-map-wrap" class="map-wrap overview-map-wrap">
+              <div id="places-map"></div>
+              <p id="places-map-status" class="map-status">地图加载中…</p>
+            </div>
+            <div id="overview-list-block" class="overview-list-block hidden">
+              <p id="overview-list-title" class="overview-list-title"></p>
+              <div id="overview-location-list" class="overview-location-list"></div>
+            </div>
+          </div>
+          <aside id="overview-detail" class="overview-detail">
+            <div id="overview-detail-empty" class="overview-detail-empty">
+              <p id="overview-empty-title" class="overview-empty-title">正在整理回忆…</p>
+              <p id="overview-empty-hint" class="hint">马上带你翻看一起走过的照片。</p>
+            </div>
+            <div id="overview-detail-content" class="overview-detail-content hidden">
+              <div id="overview-slide-frame" class="overview-slide-frame">
+                <img id="overview-slide-image" alt="">
+                <div id="overview-slide-placeholder" class="overview-slide-placeholder hidden">暂无预览</div>
+                <button id="overview-slide-prev" class="overview-slide-nav overview-slide-prev" type="button" aria-label="上一张">‹</button>
+                <button id="overview-slide-next" class="overview-slide-nav overview-slide-next" type="button" aria-label="下一张">›</button>
+                <div id="overview-slide-dots" class="overview-slide-dots" role="group" aria-label="照片切换"></div>
+                <span id="overview-slide-progress" class="overview-slide-progress hidden" aria-live="polite"></span>
+              </div>
+              <div class="overview-detail-copy">
+                <span id="overview-detail-kicker" class="overview-detail-kicker">ONE PLACE, MANY MEMORIES</span>
+                <p id="overview-detail-date" class="overview-detail-date"></p>
+                <h3 id="overview-detail-title"></h3>
+                <p id="overview-detail-count" class="overview-detail-count"></p>
+                <p id="overview-detail-note" class="overview-detail-note"></p>
+              </div>
+              <button id="overview-view-photos" class="overview-view-btn" type="button">查看这组照片</button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="photos-section">
+      <div class="section-heading">
+        <h2 id="photos-title">全部照片</h2>
+        <button id="organize-toggle" class="ghost-btn hidden" type="button" aria-pressed="false">整理照片</button>
+      </div>
+
+    <div id="selection-bar" class="toolbar hidden" role="region" aria-label="照片选择与整理">
+      <div class="toolbar-summary">
+        <label><input id="select-all" type="checkbox"> 全选本页</label>
+        <span id="selected-count">已选 0 张</span>
+      </div>
+      <div class="toolbar-actions">
+        <button id="edit-location-selected" disabled>编辑信息</button>
+        <button id="favorite-selected" disabled>收藏所选</button>
+        <button id="delete-selected" disabled>删除所选</button>
+        <button id="download-selected" disabled>下载所选</button>
+      </div>
     </div>
 
+    <section id="upload-form" class="upload-panel hidden" aria-labelledby="upload-panel-title">
+      <div class="upload-panel-header">
+        <div>
+          <h3 id="upload-panel-title">上传照片</h3>
+          <p class="hint">支持 JPG、PNG、WebP、HEIC/HEIF 与 CR2，单个文件不超过 50MB。</p>
+        </div>
+        <button id="cancel-upload" class="modal-close" type="button" aria-label="关闭上传面板">×</button>
+      </div>
+      <div class="upload-picker">
+        <input id="file" type="file" accept=".jpg,.jpeg,.png,.webp,.cr2,.heic,.heif,image/jpeg,image/png,image/webp,image/heic,image/heif,image/x-canon-cr2" multiple aria-label="选择要上传的照片">
+        <p id="file-selection" class="hint">可一次选择多张照片，自动分批上传。</p>
+      </div>
+      <div class="upload-fields">
+        <label>碎碎念
+          <input id="caption" type="text" maxlength="500" placeholder="写点这次旅途的碎碎念…">
+        </label>
+        <div class="mood-field">
+          <span class="field-label">心情</span>
+          <div id="upload-mood-picker" class="mood-picker"></div>
+        </div>
+      </div>
+      <p class="hint upload-gps-hint">带 GPS 的照片会自动记录地点，上传后也可以修改。</p>
+      <p id="upload-error" class="error hidden"></p>
+      <p id="upload-status" class="hint hidden" role="status" aria-live="polite"></p>
+      <div class="upload-actions">
+        <button id="submit-upload" type="button">开始上传</button>
+      </div>
+    </section>
+
+    <p id="app-error" class="error"></p>
+
     <main id="photo-grid"></main>
+
+    <nav id="pagination" class="pagination hidden">
+      <button id="prev-page">上一页</button>
+      <span id="page-info">第 1 页</span>
+      <button id="next-page">下一页</button>
+    </nav>
+    </section>
   </div>
 
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="照片浏览">
+    <button id="lightbox-close" class="lightbox-close" aria-label="关闭">×</button>
+    <div class="lightbox-tools">
+      <button id="lightbox-edit-info" class="lightbox-tool" type="button">编辑信息</button>
+      <button id="lightbox-favorite" class="lightbox-tool" type="button" aria-pressed="false">收藏</button>
+    </div>
+    <button id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="上一张">‹</button>
+    <img id="lightbox-image" alt="">
+    <button id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="下一张">›</button>
+    <div class="lightbox-meta">
+      <p id="lightbox-title"></p>
+      <p id="lightbox-caption"></p>
+      <span id="lightbox-counter" class="lightbox-counter"></span>
+    </div>
+  </div>
+
+  <div id="download-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+    <div class="modal-card download-modal-card">
+      <div class="modal-header">
+        <h2 id="download-modal-title">下载照片</h2>
+        <button id="download-modal-close" class="modal-close" aria-label="关闭">×</button>
+      </div>
+      <p id="download-summary" class="hint"></p>
+      <fieldset class="download-formats">
+        <legend>选择下载格式</legend>
+        <label class="format-option">
+          <input type="checkbox" id="format-original" checked>
+          <span class="format-option-body">
+            <span class="format-option-title">原图</span>
+            <span class="format-option-desc">保留原始文件与画质，适合长期保存和备份。</span>
+          </span>
+        </label>
+        <label class="format-option">
+          <input type="checkbox" id="format-webp">
+          <span class="format-option-body">
+            <span class="format-option-title">WebP 浏览图</span>
+            <span class="format-option-desc">体积更小，适合分享；长边最长 2048px，旧照片没有 WebP 时使用原图。</span>
+          </span>
+        </label>
+        <label class="format-option">
+          <input type="checkbox" id="format-jpeg">
+          <span class="format-option-body">
+            <span class="format-option-title">标准 JPEG</span>
+            <span class="format-option-desc">兼容性更好，适合冲印和通用软件；CR2 原片会转换，其他照片使用原图。</span>
+          </span>
+        </label>
+      </fieldset>
+      <p class="hint">可以同时选择多种格式，下载后会打包为一个 ZIP 文件。</p>
+      <p id="download-error" class="error"></p>
+      <p id="download-status" class="hint hidden"></p>
+      <div class="modal-actions">
+        <button id="download-cancel-btn" class="secondary-btn" type="button">取消</button>
+        <button id="download-confirm-btn" type="button">下载 ZIP</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="location-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="location-modal-title">
+    <div class="modal-card location-modal-card">
+      <div class="modal-header location-modal-header">
+        <h2 id="location-modal-title">编辑信息</h2>
+        <button id="location-modal-close" class="modal-close" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="location-modal-hint" class="hint"></p>
+        <div id="photo-edit-fields" class="edit-meta-fields">
+          <label>碎碎念
+            <textarea id="photo-edit-caption" rows="2" maxlength="500" placeholder="写下此刻的碎碎念…"></textarea>
+          </label>
+          <div class="mood-field">
+            <span class="field-label">心情</span>
+            <div id="edit-mood-picker" class="mood-picker"></div>
+          </div>
+        </div>
+        <div class="location-search-row">
+          <input id="location-search-input" type="text" placeholder="搜索地址，例如：东京塔">
+          <button id="location-search-btn">搜索</button>
+        </div>
+        <div id="location-search-results" class="search-results hidden"></div>
+        <div id="location-map-wrap" class="map-wrap">
+          <div id="location-map"></div>
+          <p id="location-map-status" class="map-status">地图加载中...</p>
+        </div>
+        <div class="location-fields">
+          <label>地点文本
+            <input id="location-edit-text" type="text" maxlength="200" placeholder="如：东京·浅草寺">
+          </label>
+          <div class="coord-row">
+            <label>纬度
+              <input id="location-edit-lat" type="number" step="any" min="-90" max="90" placeholder="35.6762">
+            </label>
+            <label>经度
+              <input id="location-edit-lng" type="number" step="any" min="-180" max="180" placeholder="139.6503">
+            </label>
+          </div>
+        </div>
+        <p id="location-modal-error" class="error"></p>
+      </div>
+      <div class="modal-actions location-modal-actions">
+        <button id="location-clear-btn" class="secondary-btn" type="button">清除地点</button>
+        <button id="location-cancel-btn" class="secondary-btn" type="button">取消</button>
+        <button id="location-save-btn" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="desktop-pet" class="desktop-pet" aria-hidden="true">
+    <div id="desktop-pet-bubble" class="desktop-pet-bubble"></div>
+    <img id="desktop-pet-image" alt="" draggable="false">
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/zip.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

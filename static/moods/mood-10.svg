@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="一般">
+  <circle cx="48" cy="48" r="43" fill="#c3c4c6" stroke="#55575b" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#55575b" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="35" cy="42" r="3.4" fill="#55575b" stroke="none"/>
+<circle cx="61" cy="42" r="3.4" fill="#55575b" stroke="none"/>
+<path d="M39 59 H57"/>
+  </g>
+</svg>

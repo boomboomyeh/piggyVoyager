@@ -26,6 +26,59 @@ class R2Client:
                 ContentType=content_type,
             )
 
+    async def delete(self, key: str) -> None:
+        async with self._client() as s3:
+            await s3.delete_object(Bucket=self._settings.r2_bucket_name, Key=key)
+
+    async def head(self, key: str) -> tuple[int, str] | None:
+        async with self._client() as s3:
+            try:
+                response = await s3.head_object(Bucket=self._settings.r2_bucket_name, Key=key)
+            except ClientError as exc:
+                if _is_missing_key(exc):
+                    return None
+                raise
+            content_type = response.get("ContentType", "application/octet-stream")
+            return int(response["ContentLength"]), str(content_type)
+
+    async def get_prefix(self, key: str, max_bytes: int) -> bytes | None:
+        if max_bytes <= 0:
+            return b""
+        async with self._client() as s3:
+            try:
+                response = await s3.get_object(
+                    Bucket=self._settings.r2_bucket_name,
+                    Key=key,
+                    Range=f"bytes=0-{max_bytes - 1}",
+                )
+            except ClientError as exc:
+                if _is_missing_key(exc):
+                    return None
+                raise
+            return await response["Body"].read()
+
+    async def presign_get(self, key: str, expires_in: int) -> str:
+        async with self._client() as s3:
+            url = await s3.generate_presigned_url(
+                "get_object",
+                Params={"Bucket": self._settings.r2_bucket_name, "Key": key},
+                ExpiresIn=expires_in,
+            )
+            return str(url)
+
+    async def presign_put(self, key: str, content_type: str, expires_in: int) -> str:
+        async with self._client() as s3:
+            url = await s3.generate_presigned_url(
+                "put_object",
+                Params={
+                    "Bucket": self._settings.r2_bucket_name,
+                    "Key": key,
+                    "ContentType": content_type,
+                },
+                ExpiresIn=expires_in,
+            )
+            return str(url)
+
     async def get(self, key: str) -> tuple[bytes, str] | None:
         async with self._client() as s3:
             try:

@@ -11,20 +11,24 @@ def _dt(year: int, month: int, day: int) -> datetime:
 
 
 def _photo(
-    taken_at: datetime | None = None,
+    created_at: datetime | None = None,
     location: str | None = None,
     tags: list[str] | None = None,
     caption: str = "",
     filename: str = "IMG.jpg",
+    favorite: bool = False,
+    thumb_key: str | None = None,
 ) -> Photo:
     return Photo(
         id=uuid4(),
         r2_key=f"photos/{uuid4()}.jpg",
         filename=filename,
-        taken_at=taken_at,
+        created_at=created_at or _dt(2024, 1, 1),
         location=location,
         tags=tags or [],
         caption=caption,
+        favorite=favorite,
+        thumb_key=thumb_key,
     )
 
 
@@ -40,12 +44,19 @@ def test_get_missing_returns_none() -> None:
     assert album.get(uuid4()) is None
 
 
-def test_all_sorts_by_taken_at_none_last() -> None:
-    older = _photo(taken_at=_dt(2024, 8, 1), filename="old.jpg")
-    newer = _photo(taken_at=_dt(2024, 8, 2), filename="new.jpg")
-    no_time = _photo(taken_at=None, filename="none.jpg")
-    album = Album([newer, no_time, older])
-    assert [p.filename for p in album.all()] == ["old.jpg", "new.jpg", "none.jpg"]
+def test_remove_photo() -> None:
+    album = Album()
+    photo = _photo()
+    album.add(photo)
+    album.remove(photo.id)
+    assert album.get(photo.id) is None
+
+
+def test_all_sorts_by_created_at() -> None:
+    older = _photo(created_at=_dt(2024, 8, 1), filename="old.jpg")
+    newer = _photo(created_at=_dt(2024, 8, 2), filename="new.jpg")
+    album = Album([newer, older])
+    assert [p.filename for p in album.all()] == ["old.jpg", "new.jpg"]
 
 
 def test_search_keyword_matches_multiple_fields() -> None:
@@ -72,13 +83,12 @@ def test_search_location_excludes_none() -> None:
     assert [p.location for p in results] == ["Tokyo", "Kyoto"]
 
 
-def test_search_time_range_excludes_photos_without_time() -> None:
+def test_search_time_range_uses_created_at() -> None:
     album = Album(
         [
-            _photo(taken_at=_dt(2024, 8, 1)),
-            _photo(taken_at=_dt(2024, 8, 15)),
-            _photo(taken_at=_dt(2024, 9, 1)),
-            _photo(taken_at=None),
+            _photo(created_at=_dt(2024, 8, 1)),
+            _photo(created_at=_dt(2024, 8, 15)),
+            _photo(created_at=_dt(2024, 9, 1)),
         ]
     )
     results = album.search(SearchQuery(start=_dt(2024, 8, 1), end=_dt(2024, 8, 31)))
@@ -88,9 +98,9 @@ def test_search_time_range_excludes_photos_without_time() -> None:
 def test_search_combines_conditions_with_and() -> None:
     album = Album(
         [
-            _photo(taken_at=_dt(2024, 8, 10), location="Tokyo", tags=["ramen"]),
-            _photo(taken_at=_dt(2024, 8, 10), location="Kyoto", tags=["ramen"]),
-            _photo(taken_at=_dt(2024, 8, 10), location="Tokyo", tags=["sushi"]),
+            _photo(created_at=_dt(2024, 8, 10), location="Tokyo", tags=["ramen"]),
+            _photo(created_at=_dt(2024, 8, 10), location="Kyoto", tags=["ramen"]),
+            _photo(created_at=_dt(2024, 8, 10), location="Tokyo", tags=["sushi"]),
         ]
     )
     results = album.search(
@@ -103,6 +113,36 @@ def test_search_combines_conditions_with_and() -> None:
 def test_search_empty_query_returns_all() -> None:
     album = Album([_photo(), _photo(), _photo()])
     assert len(album.search(SearchQuery())) == 3
+
+
+def test_search_filters_favorites() -> None:
+    album = Album(
+        [
+            _photo(filename="normal.jpg"),
+            _photo(filename="liked.jpg", favorite=True),
+        ]
+    )
+    assert [photo.filename for photo in album.search(SearchQuery(favorite=True))] == ["liked.jpg"]
+    assert [photo.filename for photo in album.search(SearchQuery(favorite=False))] == ["normal.jpg"]
+
+
+def test_place_cover_prefers_favorite_photo_with_thumbnail() -> None:
+    older_favorite = _photo(
+        created_at=_dt(2024, 8, 1),
+        location="Tokyo",
+        favorite=True,
+        thumb_key="favorite.thumb.webp",
+        filename="favorite.jpg",
+    )
+    newer_normal = _photo(
+        created_at=_dt(2024, 8, 2),
+        location="Tokyo",
+        thumb_key="normal.thumb.webp",
+        filename="normal.jpg",
+    )
+    summary = Album([older_favorite, newer_normal]).place_summaries()[0]
+    assert summary.cover is not None
+    assert summary.cover.filename == "favorite.jpg"
 
 
 def test_empty_album() -> None:

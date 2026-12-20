@@ -17,6 +17,20 @@ class Settings(BaseSettings):
     session_secret_key: str
     session_max_age_seconds: int = Field(default=7 * 24 * 60 * 60, gt=0)
     cookie_secure: bool = False
+    max_upload_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
+    thumb_max_edge: int = Field(default=480, gt=0)
+    thumb_quality: int = Field(default=75, ge=1, le=100)
+    webp_max_edge: int = Field(default=2048, gt=0)
+    webp_quality: int = Field(default=82, ge=1, le=100)
+    jpeg_quality: int = Field(default=92, ge=1, le=100)
+    presigned_url_expires_seconds: int = Field(default=3600, ge=1, le=604800)
+    google_maps_api_key: str | None = None
+    google_geocoding_api_key: str | None = None
+    google_geocoding_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    login_max_failed_attempts: int = Field(default=5, ge=1)
+    login_failure_window_seconds: int = Field(default=300, gt=0)
+    totp_secret: str | None = None
+    totp_pending_max_age_seconds: int = Field(default=300, gt=0, le=3600)
 
     @property
     def r2_endpoint(self) -> str:

@@ -1,6 +1,7 @@
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict
+
+from app.domain.datetime_types import AwareDatetime
+from app.domain.image_format import ImageFormat
 
 
 class SearchQuery(BaseModel):
@@ -10,5 +11,8 @@ class SearchQuery(BaseModel):
 
     keyword: str | None = None
     location: str | None = None
-    start: datetime | None = None
-    end: datetime | None = None
+    unplaced: bool = False
+    start: AwareDatetime | None = None
+    end: AwareDatetime | None = None
+    source_format: ImageFormat | None = None
+    favorite: bool | None = None
