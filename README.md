@@ -134,4 +134,4 @@ node --check static/zip.js
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8–M18 已合并 `develop`；M19 首屏预取与即时交互、M20 碎碎念/心情与地图搜索联动在 `feat/splash-prefetch-instant-ui` 分支）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8–M20 已合并 `develop`；M21 测试环境反馈修复在 `fix/test-env-feedback` 分支）

@@ -70,6 +70,12 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 地图搜索联动：地址输入框新增 350ms 防抖自动搜索（至少 2 个字符），保留 Enter 与「搜索」按钮；候选列表紧贴输入框显示加载中/无结果/错误状态，点击候选后填充地点文本、经纬度并移动地图和 marker。
 - 收藏激活态：从珊瑚红改为淡雾青蓝（`--favorite-soft #EEF9FD`、`--favorite-border #8CCFE2`、`--favorite-ink #4F91A7`、`--favorite-hover #E6F6FC`）。
 
+**M21 测试环境反馈修复**：
+- 心情预设「焦躁」更名为「焦虑」（仍对应 `mood-22.svg`）。
+- 照片卡片在碎碎念下方显示心情：小号心情表情 + 心情文字；自定义心情使用自定义表情，旧照片多标签展示首个标签；编辑保存时局部更新。
+- 修复编辑弹窗内 `#location-search-results` 被 flex 压缩到不可见：为 `.location-modal-card .modal-body > *` 设置 `flex-shrink: 0`，由弹窗 body 统一滚动，候选列表保持完整高度。
+- 收藏心形不再使用 Unicode `♥/♡`，改用内联 SVG + `currentColor`，避免 iOS 将其替换为红色 Emoji 导致 CSS 颜色失效。
+
 **暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
 
 ---
