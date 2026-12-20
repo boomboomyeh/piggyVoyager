@@ -7,18 +7,19 @@
 
 ---
 
-## 当前状态（2026-12-19）
+## 当前状态（2026-12-20）
 
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/created-at-timestamps`（M17 时间戳统一与前端交互优化开发中；17.1 时间戳统一、17.2 全部回忆、17.3 开屏动画、17.4 单只桌宠已完成；M16 已合并 `develop` 并在测试环境上线）
-- 最近发布：M8/M9/M10/M12/M13/M14/M15 已合并 `develop` 并部署测试环境；`main` 仍为 `18c5b89`（M7），后续择机发布生产
+- 当前开发分支：`develop`（M17 时间戳统一与前端交互优化已通过 PR #18 合并，17.1–17.4 全部完成；M16 已合并 `develop` 并在测试环境上线）
+- 最近发布：M8–M16 已合并 `develop` 并部署测试环境验证；M17 已合并 `develop`（2026-12-20，PR #18），CD Test 已触发部署；`main` 仍为 `18c5b89`（M7），后续择机发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
 - M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
 - M15 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——统计（地点/照片/时间跨度/未标记）、地图照片图钉、全部足迹列表、选中足迹明信片慢速回放（自动切换/圆点）、「查看这组照片」筛选、地图不可用列表兜底、卡片/总览来回切换，无横向溢出与控制台异常
 - M16 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——默认足迹总览、清新配色与自托管字体（站酷快乐体 + Nunito）、按缩放级别聚合/拆分（世界视角聚合为「2 个足迹」、放大后拆分为独立图钉、点击聚合放大拆分）、图钉随缩放尺寸变化（56px → 74px → 84px）、明信片图钉/叠放/胶带/角标、选中同步、地图不可用兜底，无横向溢出与控制台异常
+- M17 本地验证：Playwright + mock API 验证通过——全部回忆分页拉取/单地点切换、开屏动画时长与跳过、欢迎明信片桌面/移动端布局、单只桌宠漫游/点击/拖拽/移动端隐藏/reduced-motion；图标尺寸校验与资源替换完成
 - 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 的 iPhone Safari 真机「添加到主屏幕」/standalone/安全区仍待人工确认（清单见 `docs/deploy.md` 5.5）
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 176 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）、`pyotp==2.12.5`（TOTP）
@@ -46,7 +47,7 @@
 | M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | ✅ 已完成 | PR #15 合并 `develop`（`ca21310`）并部署测试环境验证；iPhone 真机 PWA 确认清单见 `docs/deploy.md` 5.5 |
 | M15 | 足迹总览：地图照片图钉、统计与选中足迹明信片回放 | ✅ 已完成 | PR #16 合并 `develop`（`9da1333`）并部署测试环境验证；见「M15」章节 |
 | M16 | 清新视觉与足迹总览优化：配色/字体、默认总览、缩放聚合、明信片图钉 | ✅ 已完成 | PR #17 合并 `develop`（`0f51991`）并部署测试环境验证；见「M16」章节 |
-| M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | 🔄 开发中 | 分支 `feat/created-at-timestamps`；17.1 时间戳统一、17.2 全部回忆、17.3 开屏动画、17.4 单只桌宠已完成；见「M17」章节 |
+| M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | ✅ 已完成 | 2026-12-20 经 PR #18 rebase 合并 `develop`（`a2671a3`）；17.1–17.4 全部完成，CD Test 已触发；见「M17」章节 |
 
 ---
 
@@ -276,7 +277,7 @@
 - **边缘路径**：Worker 路径白名单新增 `/fonts/` 放行；地图不可用/未定位地点继续由「全部足迹」列表兜底。
 - **本地验证**：Headless Chrome 390×844 / 1440×1000 验证默认总览、字体加载、聚合/拆分与尺寸变化、聚合点击、图钉切换、明信片回放和兜底；质量门禁全部通过。
 
-## M17 时间戳统一与前端交互优化（开发中，分支 `feat/created-at-timestamps`）
+## M17 时间戳统一与前端交互优化（已完成，PR #18 合并 `develop`）
 
 已确认决策：
 

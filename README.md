@@ -132,4 +132,4 @@ node --check static/zip.js
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8–M16 已合并 `develop` 并在测试环境部署验证；M17 时间戳统一与前端交互优化开发中）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M7 已上线；M8–M17 已合并 `develop`，其中 M17 时间戳统一与前端交互优化已完成并已触发测试环境部署；M8–M16 已在测试环境部署验证）
