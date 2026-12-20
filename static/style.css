@@ -418,6 +418,115 @@ body.splash-active {
   }
 }
 
+.desktop-pet {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  width: 92px;
+  height: 92px;
+  pointer-events: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  visibility: hidden;
+  will-change: transform;
+  transition:
+    opacity 0.25s ease,
+    visibility 0.25s ease;
+}
+
+.desktop-pet.visible {
+  pointer-events: auto;
+  opacity: 1;
+  visibility: visible;
+}
+
+.desktop-pet.dragging {
+  cursor: grabbing;
+}
+
+.desktop-pet img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 8px rgba(70, 53, 44, 0.14));
+  transform: scaleX(var(--pet-flip, 1));
+  transition: transform 0.18s ease;
+  -webkit-user-drag: none;
+}
+
+.desktop-pet-bubble {
+  position: absolute;
+  bottom: calc(100% - 2px);
+  left: 50%;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(70, 53, 44, 0.12);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(4px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+.desktop-pet-bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+  transform: translate(-50%, -4px) rotate(45deg);
+}
+
+.desktop-pet.speaking .desktop-pet-bubble {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.desktop-pet.heart::after {
+  content: "♥";
+  position: absolute;
+  top: -6px;
+  right: 4px;
+  color: var(--coral-deep);
+  font-size: 20px;
+  pointer-events: none;
+  animation: float-heart 1s ease-out forwards;
+}
+
+@keyframes float-heart {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-26px) scale(1.15);
+  }
+}
+
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  .desktop-pet {
+    display: none;
+  }
+}
+
 #login-view {
   min-height: 100vh;
   min-height: 100dvh;
@@ -2608,6 +2717,16 @@ body.modal-open {
   .splash-mascot-frame,
   .splash-postcard {
     opacity: 1 !important;
+    animation: none !important;
+  }
+
+  .desktop-pet,
+  .desktop-pet img,
+  .desktop-pet-bubble {
+    transition: none !important;
+  }
+
+  .desktop-pet.heart::after {
     animation: none !important;
   }
 }
