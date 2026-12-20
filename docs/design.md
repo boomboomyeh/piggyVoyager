@@ -202,12 +202,11 @@ piggyVoyager/
 | `id` | `UUID` | 是 | 照片唯一标识（JSON 中为字符串） |
 | `r2_key` | `str` | 是 | 照片二进制在 R2 中的 key |
 | `filename` | `str` | 是 | 原始文件名 |
-| `taken_at` | `datetime \| None` | 否 | 拍摄时间（ISO8601 必须带时区；naive 时间校验失败返回 422） |
 | `location` | `str \| None` | 否 | 地点（自由文本，如「东京·浅草寺」） |
 | `tags` | `list[str]` | 否 | 标签列表，默认 `[]` |
 | `caption` | `str` | 否 | 备注/说明，默认 `""` |
-| `created_at` | `datetime` | 是 | 入库时间（UTC，默认当前时间） |
-| `updated_at` | `datetime` | 是 | 最后修改时间（当前无编辑功能，等于创建时间） |
+| `created_at` | `AwareDatetime` | 是 | 上传/入库时间（UTC，必须带时区）；全站统一作为照片时间戳 |
+| `updated_at` | `AwareDatetime` | 是 | 最后修改时间（必须带时区） |
 | `source_format` | `ImageFormat \| None` | 否 | 原始上传格式（`jpeg/png/webp/cr2/heif`）；旧记录为 `None` |
 | `thumb_key` | `str \| None` | 否 | 缩略图 WebP（网格展示，长边 ≤480）的 key |
 | `webp_key` | `str \| None` | 否 | 浏览图 WebP（点击放大，长边 ≤2048）的 key；未生成时为 `None` |
@@ -229,7 +228,6 @@ piggyVoyager/
       "id": "3f2a...",
       "r2_key": "photos/2024/08/3f2a....jpg",
       "filename": "IMG_1234.jpg",
-      "taken_at": "2024-08-15T10:30:00+09:00",
       "location": "东京·浅草寺",
       "tags": ["旅行", "寺庙"],
       "caption": "第一次一起看和服",
@@ -252,7 +250,7 @@ piggyVoyager/
 - **写入失败补偿**：若索引保存失败，从内存 `Album` 回滚该照片并尽力删除已上传的 R2 照片对象（删除失败记录 warning），再抛出原异常
 - **并发**：进程内用同一把 `asyncio.Lock` 串行化索引修改与保存（上传、转换状态更新、删除共用）；因索引常驻内存，容器强制单实例
 - **删除**：先在锁内从 `Album` 移除并保存索引，再清理 R2 中原图与所有派生对象；转换 worker 写回结果前检查照片是否仍存在，若已删除则清理刚生成的产物
-- **排序**：`Album.all()` 按 `taken_at` 升序返回，`taken_at` 为空的照片排在最后
+- **排序**：`Album.all()` 按 `created_at`（上传时间）升序返回
 
 ### 6.4 搜索语义
 
@@ -263,7 +261,7 @@ piggyVoyager/
 | `keyword` | 大小写不敏感子串匹配 `filename` / `caption` / `location` / 任一 `tag` |
 | `location` | 大小写不敏感子串匹配 `location` |
 | `unplaced` | `true` 时仅匹配 `location` 为空或纯空白的照片 |
-| `start` / `end` | `taken_at` 闭区间 `[start, end]`；`taken_at` 为空的照片不命中；必须带时区，naive 时间返回 422 |
+| `start` / `end` | `created_at` 闭区间 `[start, end]`；必须带时区，naive 时间返回 422 |
 | `source_format` | 原始上传格式精确匹配（API 参数名 `format`：`jpeg/png/webp/cr2/heif`）；旧照片为 `None` 不命中格式筛选 |
 
 搜索逻辑在领域层 `Album` 中实现，不涉及 IO。
@@ -272,7 +270,7 @@ piggyVoyager/
 
 ## 7. 照片存储设计
 
-- 照片二进制存 R2，原图 key：`photos/{YYYY}/{MM}/{id}.{ext}`（`YYYY`/`MM` 取 `taken_at`，缺失时取上传时的 UTC 时间；`ext` 由魔数检测的格式决定：`jpg/png/webp/cr2/heic`）
+- 照片二进制存 R2，原图 key：`photos/{YYYY}/{MM}/{id}.{ext}`（`YYYY`/`MM` 取上传/入库时的 UTC 时间；`ext` 由魔数检测的格式决定：`jpg/png/webp/cr2/heic`）
 - 派生对象 key：缩略图 `photos/{YYYY}/{MM}/{id}.thumb.webp`、浏览图 `photos/{YYYY}/{MM}/{id}.webp`、CR2 标准图 `photos/{YYYY}/{MM}/{id}.jpg`
 - `Content-Type` 写入 R2 对象元数据；浏览器直连使用 presigned GET/PUT URL（默认有效期 3600 秒，`Settings.presigned_url_expires_seconds`），R2 桶保持私有，两个桶配置 CORS 允许 prod/test 域名（及本地 dev localhost）与 `GET/HEAD/PUT` + `Content-Type/Range`
 - **前端展示**：网格 `<img>` 直接加载 `thumb_url`（presigned GET），点击打开灯箱加载 `display_url`；不经过容器
@@ -333,11 +331,11 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `taken_at` 升序返回，每项包含 `geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
+| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`limit`（默认 100）、`offset`（默认 0）；按 `created_at`（上传时间）升序返回，每项包含 `geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
 | GET | `/api/photos/{id}` | 是 | 单条元数据（含 `thumb_url`/`display_url`）；不存在返回 404 |
 | GET | `/api/photos/{id}/content` | 是 | 兼容取图：二进制流式返回并透传 `Content-Type`；`variant=original`（默认）\| `thumb` \| `webp` \| `jpeg`；对应版本不存在返回 404 |
 | POST | `/api/photos/presign` | 是 | 直传准备：JSON `{"files": [{"index", "filename", "size"}, ...]}`；校验扩展名/大小，返回 `{"data": {"items": [{"index", "filename", "photo_id", "key", "upload_url", "headers", "expires_in"}], "errors": [{"index", "filename", "code", "message"}]}}`；`upload_url` 为绑定 `Content-Type` 的 presigned PUT URL |
-| POST | `/api/photos/confirm` | 是 | 直传确认：JSON `{"items": [{"photo_id", "key", "filename"}], "taken_at"?, "location"?, "tags"?, "caption"?}`；逐项校验 key 归属、HEAD 大小、文件头魔数，非法对象删除；返回 201 `{"data": {"photos": [...], "errors": [...]}}` |
+| POST | `/api/photos/confirm` | 是 | 直传确认：JSON `{"items": [{"photo_id", "key", "filename"}], "location"?, "tags"?, "caption"?}`；逐项校验 key 归属、HEAD 大小、文件头魔数，非法对象删除；返回 201 `{"data": {"photos": [...], "errors": [...]}}` |
 | POST | `/api/photos` | 是 | 兼容保留的单文件上传（经容器），字段同前；返回 201 + Photo（`processing_status="pending"`） |
 | POST | `/api/photos/batch` | 是 | 兼容保留的批量上传（经容器）；返回 201 + `{"data": {"photos": [...], "errors": [...]}}` |
 | DELETE | `/api/photos/{id}` | 是 | 删除单张照片：移除元数据并清理 R2 原图及所有派生对象；不存在返回 404；返回 `{"data": {"deleted": true}}` |
@@ -454,7 +452,7 @@ piggyVoyager/
 1. 苹果手机照片（HEIC/JPEG）：上传后异步转换 worker 用 Pillow / pillow-heif 读取 EXIF GPS IFD，DMS 转十进制；转换完成置 `ready` 时写入 `geo` 并标记 `location_source="exif"`，随后 best-effort 调用 `GoogleGeocoder.reverse` 回填地点文本（失败/超时不阻塞转换，已有地点或用户已手动编辑则不覆盖）
 2. 佳能相机照片（CR2，通常无 GPS）：上传过程不弹出地图或地点步骤，`geo` 保持 `None`，照片正常入库展示；CR2 不解析 EXIF GPS，后续用地图编辑补录
 3. 上传表单移除现有「地点」文本输入框（只保留文件/标签/备注），不提供地图选点/坐标输入；地点完全由 EXIF 自动填入或上传后地图编辑；EXIF 解析失败或没有 GPS 不影响上传与转换
-4. M12 不从 EXIF 自动填充 `taken_at`（拍摄时间后续单独评估）
+4. 当前不解析 EXIF 拍摄时间；系统统一使用上传/入库时间 `created_at` 作为时间戳
 
 **上传后编辑（手动）**：
 

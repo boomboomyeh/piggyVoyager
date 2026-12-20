@@ -48,17 +48,13 @@ def test_upload_persists_binary_and_metadata() -> None:
     assert photo.processing_status == "pending"
 
 
-def test_upload_builds_key_from_taken_at() -> None:
+def test_upload_builds_key_from_created_at() -> None:
     service, _ = _service()
-    photo = asyncio.run(
-        service.upload(
-            make_image_bytes(),
-            "IMG.jpg",
-            taken_at=datetime(2024, 8, 15, tzinfo=UTC),
-        )
-    )
-    assert photo.r2_key.startswith("photos/2024/08/")
+    now = datetime.now(UTC)
+    photo = asyncio.run(service.upload(make_image_bytes(), "IMG.jpg"))
+    assert photo.r2_key.startswith(f"photos/{now.year:04d}/{now.month:02d}/")
     assert photo.r2_key.endswith(".jpg")
+    assert photo.created_at.tzinfo is not None
 
 
 def test_upload_saves_index() -> None:

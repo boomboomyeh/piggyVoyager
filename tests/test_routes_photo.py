@@ -1,5 +1,6 @@
 import io
 import zipfile
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -87,42 +88,33 @@ def test_list_photos_rejects_naive_start(client: TestClient) -> None:
     assert resp.json()["error"]["code"] == "validation_error"
 
 
-def test_upload_rejects_naive_taken_at(client: TestClient) -> None:
+def test_upload_and_search_location_and_created_at_range(client: TestClient) -> None:
     _login(client)
-    resp = client.post(
-        "/api/photos",
-        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
-        data={"taken_at": "2024-08-01T00:00:00"},
-    )
-    assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "validation_error"
-
-
-def test_upload_and_search_with_taken_at_location_and_range(client: TestClient) -> None:
-    _login(client)
+    before = datetime.now(UTC) - timedelta(minutes=1)
     client.post(
         "/api/photos",
         files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
-        data={
-            "taken_at": "2024-08-10T10:00:00+09:00",
-            "location": "Tokyo",
-            "caption": "ramen",
-        },
+        data={"location": "Tokyo", "caption": "ramen"},
     )
     client.post(
         "/api/photos",
         files={"file": ("b.jpg", make_image_bytes(), "image/jpeg")},
-        data={"taken_at": "2024-09-10T10:00:00+09:00", "location": "Kyoto"},
+        data={"location": "Kyoto"},
     )
+    after = datetime.now(UTC) + timedelta(minutes=1)
     by_location = client.get("/api/photos", params={"location": "tokyo"}).json()["data"]
     assert len(by_location) == 1
     assert by_location[0]["location"] == "Tokyo"
     by_range = client.get(
         "/api/photos",
-        params={"start": "2024-08-01T00:00:00Z", "end": "2024-08-31T23:59:59Z"},
+        params={"start": before.isoformat(), "end": after.isoformat()},
     ).json()["data"]
-    assert len(by_range) == 1
-    assert by_range[0]["location"] == "Tokyo"
+    assert len(by_range) == 2
+    old_range = client.get(
+        "/api/photos",
+        params={"start": "2024-01-01T00:00:00Z", "end": "2024-01-31T23:59:59Z"},
+    ).json()["data"]
+    assert old_range == []
 
 
 def test_list_photos_supports_limit_and_offset(client: TestClient) -> None:

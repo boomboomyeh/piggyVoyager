@@ -1190,7 +1190,7 @@ function renderPhotos(photos) {
       note.textContent = photo.caption;
       caption.appendChild(note);
     }
-    const date = formatPhotoDate(photo.taken_at);
+    const date = formatPhotoDate(photo.created_at);
     if (date) {
       const meta = document.createElement("span");
       meta.className = "photo-meta";
@@ -1233,7 +1233,7 @@ function renderLightboxPhoto() {
   image.alt = photo.caption || photo.location || photo.filename;
   $("lightbox-title").textContent = photo.location || photo.caption || photo.filename;
   const details = [];
-  const date = formatPhotoDate(photo.taken_at);
+  const date = formatPhotoDate(photo.created_at);
   if (date) details.push(date);
   if (photo.location && photo.caption) details.push(photo.caption);
   if (!details.length) details.push(photo.filename);

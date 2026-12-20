@@ -11,7 +11,7 @@ def _dt(year: int, month: int, day: int) -> datetime:
 
 
 def _photo(
-    taken_at: datetime | None = None,
+    created_at: datetime | None = None,
     location: str | None = None,
     tags: list[str] | None = None,
     caption: str = "",
@@ -21,7 +21,7 @@ def _photo(
         id=uuid4(),
         r2_key=f"photos/{uuid4()}.jpg",
         filename=filename,
-        taken_at=taken_at,
+        created_at=created_at or _dt(2024, 1, 1),
         location=location,
         tags=tags or [],
         caption=caption,
@@ -48,12 +48,11 @@ def test_remove_photo() -> None:
     assert album.get(photo.id) is None
 
 
-def test_all_sorts_by_taken_at_none_last() -> None:
-    older = _photo(taken_at=_dt(2024, 8, 1), filename="old.jpg")
-    newer = _photo(taken_at=_dt(2024, 8, 2), filename="new.jpg")
-    no_time = _photo(taken_at=None, filename="none.jpg")
-    album = Album([newer, no_time, older])
-    assert [p.filename for p in album.all()] == ["old.jpg", "new.jpg", "none.jpg"]
+def test_all_sorts_by_created_at() -> None:
+    older = _photo(created_at=_dt(2024, 8, 1), filename="old.jpg")
+    newer = _photo(created_at=_dt(2024, 8, 2), filename="new.jpg")
+    album = Album([newer, older])
+    assert [p.filename for p in album.all()] == ["old.jpg", "new.jpg"]
 
 
 def test_search_keyword_matches_multiple_fields() -> None:
@@ -80,13 +79,12 @@ def test_search_location_excludes_none() -> None:
     assert [p.location for p in results] == ["Tokyo", "Kyoto"]
 
 
-def test_search_time_range_excludes_photos_without_time() -> None:
+def test_search_time_range_uses_created_at() -> None:
     album = Album(
         [
-            _photo(taken_at=_dt(2024, 8, 1)),
-            _photo(taken_at=_dt(2024, 8, 15)),
-            _photo(taken_at=_dt(2024, 9, 1)),
-            _photo(taken_at=None),
+            _photo(created_at=_dt(2024, 8, 1)),
+            _photo(created_at=_dt(2024, 8, 15)),
+            _photo(created_at=_dt(2024, 9, 1)),
         ]
     )
     results = album.search(SearchQuery(start=_dt(2024, 8, 1), end=_dt(2024, 8, 31)))
@@ -96,9 +94,9 @@ def test_search_time_range_excludes_photos_without_time() -> None:
 def test_search_combines_conditions_with_and() -> None:
     album = Album(
         [
-            _photo(taken_at=_dt(2024, 8, 10), location="Tokyo", tags=["ramen"]),
-            _photo(taken_at=_dt(2024, 8, 10), location="Kyoto", tags=["ramen"]),
-            _photo(taken_at=_dt(2024, 8, 10), location="Tokyo", tags=["sushi"]),
+            _photo(created_at=_dt(2024, 8, 10), location="Tokyo", tags=["ramen"]),
+            _photo(created_at=_dt(2024, 8, 10), location="Kyoto", tags=["ramen"]),
+            _photo(created_at=_dt(2024, 8, 10), location="Tokyo", tags=["sushi"]),
         ]
     )
     results = album.search(

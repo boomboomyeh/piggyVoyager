@@ -100,7 +100,6 @@ class PhotoService:
         self,
         content: bytes,
         filename: str,
-        taken_at: datetime | None = None,
         location: str | None = None,
         tags: list[str] | None = None,
         caption: str = "",
@@ -108,16 +107,17 @@ class PhotoService:
         """Validate and store a photo binary, append metadata, and enqueue conversion."""
         image_format = validate_upload(content, self._settings.max_upload_bytes)
         photo_id = uuid4()
-        r2_key = _build_r2_key(photo_id, taken_at, image_format)
+        now = datetime.now(UTC)
+        r2_key = _build_r2_key(photo_id, now, image_format)
         await self._storage.put_photo(r2_key, content, image_format.content_type)
         photo = Photo(
             id=photo_id,
             r2_key=r2_key,
             filename=filename,
-            taken_at=taken_at,
             location=location,
             tags=tags or [],
             caption=caption,
+            created_at=now,
             source_format=image_format,
             processing_status="pending",
         )
@@ -280,7 +280,6 @@ class PhotoService:
         key: str,
         filename: str,
         *,
-        taken_at: datetime | None = None,
         location: str | None = None,
         tags: list[str] | None = None,
         caption: str = "",
@@ -317,7 +316,6 @@ class PhotoService:
             id=photo_id,
             r2_key=key,
             filename=filename,
-            taken_at=taken_at,
             location=location,
             tags=tags or [],
             caption=caption,
@@ -444,9 +442,10 @@ def _normalize_location(location: str | None) -> str | None:
     return stripped or None
 
 
-def _build_r2_key(photo_id: UUID, taken_at: datetime | None, image_format: ImageFormat) -> str:
-    timestamp = taken_at or datetime.now(UTC)
-    return f"photos/{timestamp.year:04d}/{timestamp.month:02d}/{photo_id}.{image_format.extension}"
+def _build_r2_key(photo_id: UUID, created_at: datetime, image_format: ImageFormat) -> str:
+    return (
+        f"photos/{created_at.year:04d}/{created_at.month:02d}/{photo_id}.{image_format.extension}"
+    )
 
 
 def _is_expected_key(key: str, photo_id: UUID, image_format: ImageFormat) -> bool:

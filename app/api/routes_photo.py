@@ -136,7 +136,6 @@ async def upload_photo(
     file: Annotated[UploadFile, File()],
     photos: Annotated[PhotoService, Depends(get_photo_service)],
     settings: Annotated[Settings, Depends(get_settings)],
-    taken_at: Annotated[AwareDatetime | None, Form()] = None,
     location: Annotated[str | None, Form()] = None,
     tags: Annotated[str | None, Form()] = None,
     caption: Annotated[str, Form()] = "",
@@ -148,7 +147,6 @@ async def upload_photo(
         photo = await photos.upload(
             content=content,
             filename=filename,
-            taken_at=taken_at,
             location=location,
             tags=tag_list,
             caption=caption,
@@ -165,7 +163,6 @@ async def upload_photos_batch(
     files: Annotated[list[UploadFile], File()],
     photos: Annotated[PhotoService, Depends(get_photo_service)],
     settings: Annotated[Settings, Depends(get_settings)],
-    taken_at: Annotated[AwareDatetime | None, Form()] = None,
     location: Annotated[str | None, Form()] = None,
     tags: Annotated[str | None, Form()] = None,
     caption: Annotated[str, Form()] = "",
@@ -183,7 +180,6 @@ async def upload_photos_batch(
             photo = await photos.upload(
                 content=content,
                 filename=filename,
-                taken_at=taken_at,
                 location=location,
                 tags=tag_list,
                 caption=caption,
@@ -232,7 +228,6 @@ class ConfirmItem(BaseModel):
 
 class ConfirmRequest(BaseModel):
     items: list[ConfirmItem]
-    taken_at: AwareDatetime | None = None
     location: str | None = None
     tags: str | None = None
     caption: str = ""
@@ -291,7 +286,6 @@ async def confirm_uploads(
                 item.photo_id,
                 item.key,
                 item.filename,
-                taken_at=body.taken_at,
                 location=body.location,
                 tags=tag_list,
                 caption=body.caption,
