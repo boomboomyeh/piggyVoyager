@@ -23,7 +23,7 @@ def _photo() -> Photo:
         id=_PHOTO_ID,
         r2_key="photos/2024/08/abc.jpg",
         filename="IMG_1234.jpg",
-        taken_at=datetime(2024, 8, 15, 10, 30, tzinfo=UTC),
+        created_at=datetime(2024, 8, 15, 10, 30, tzinfo=UTC),
         location="Tokyo",
         geo=GeoPoint(latitude=35.6762, longitude=139.6503),
         location_source="exif",
@@ -45,7 +45,6 @@ def test_serialize_preserves_none_fields() -> None:
     photo = Photo(id=_PHOTO_ID, r2_key="k", filename="f.jpg")
     album = Album([photo])
     (got,) = deserialize_album(serialize_album(album)).all()
-    assert got.taken_at is None
     assert got.location is None
     assert got.geo is None
     assert got.location_source is None

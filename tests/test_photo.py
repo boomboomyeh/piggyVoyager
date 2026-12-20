@@ -9,7 +9,6 @@ from app.domain.photo import Photo
 
 def test_photo_defaults_optional_fields() -> None:
     photo = Photo(id=uuid4(), r2_key="photos/2024/08/abc.jpg", filename="IMG_1234.jpg")
-    assert photo.taken_at is None
     assert photo.location is None
     assert photo.geo is None
     assert photo.location_source is None
@@ -36,11 +35,11 @@ def test_photo_rejects_missing_required() -> None:
         Photo(r2_key="k", filename="f.jpg")  # type: ignore[call-arg]
 
 
-def test_photo_rejects_naive_taken_at() -> None:
+def test_photo_rejects_naive_created_at() -> None:
     with pytest.raises(ValidationError):
         Photo(
             id=uuid4(),
             r2_key="k",
             filename="f.jpg",
-            taken_at=datetime(2024, 8, 1),
+            created_at=datetime(2024, 8, 1),
         )

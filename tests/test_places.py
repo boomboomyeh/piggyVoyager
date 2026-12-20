@@ -18,7 +18,7 @@ def _photo(
     location: str | None,
     latitude: float | None = None,
     longitude: float | None = None,
-    taken_at: datetime | None = None,
+    created_at: datetime | None = None,
     thumb_key: str | None = None,
 ) -> Photo:
     geo = (
@@ -32,7 +32,7 @@ def _photo(
         filename="a.jpg",
         location=location,
         geo=geo,
-        taken_at=taken_at,
+        created_at=created_at or datetime(2024, 8, 1, tzinfo=UTC),
         thumb_key=thumb_key,
     )
 
@@ -46,12 +46,12 @@ def test_album_place_summaries_group_and_sort_places() -> None:
                 location="Tokyo",
                 latitude=35.0,
                 longitude=139.0,
-                taken_at=older,
+                created_at=older,
                 thumb_key="a.thumb.webp",
             ),
-            _photo(location=" Tokyo ", latitude=36.0, longitude=140.0, taken_at=recent),
-            _photo(location="Kyoto", latitude=35.0, longitude=135.0, taken_at=older),
-            _photo(location=None, taken_at=recent),
+            _photo(location=" Tokyo ", latitude=36.0, longitude=140.0, created_at=recent),
+            _photo(location="Kyoto", latitude=35.0, longitude=135.0, created_at=older),
+            _photo(location=None, created_at=recent),
             _photo(location="   "),
         ]
     )

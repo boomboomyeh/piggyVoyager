@@ -27,7 +27,7 @@ class Album:
         return self._photos.get(photo_id)
 
     def all(self) -> list[Photo]:
-        """Return photos ordered by taken_at ascending, photos without a time last."""
+        """Return photos ordered by upload time (created_at) ascending."""
         return sorted(self._photos.values(), key=self._sort_key)
 
     def search(self, query: SearchQuery) -> list[Photo]:
@@ -62,8 +62,8 @@ class Album:
         return summaries
 
     @staticmethod
-    def _sort_key(photo: Photo) -> tuple[bool, datetime]:
-        return (photo.taken_at is None, photo.taken_at or _EPOCH)
+    def _sort_key(photo: Photo) -> datetime:
+        return photo.created_at
 
 
 def _matches_keyword(photo: Photo, keyword: str) -> bool:
@@ -84,7 +84,7 @@ def _latest_created_at(photo: Photo | None) -> datetime:
 
 
 def _build_place_summary(location: str | None, photos: list[Photo]) -> PlaceSummary:
-    taken_times = [photo.taken_at for photo in photos if photo.taken_at is not None]
+    created_times = [photo.created_at for photo in photos]
     geo_points = [photo.geo for photo in photos if photo.geo is not None]
     geo = None
     if geo_points:
@@ -92,18 +92,14 @@ def _build_place_summary(location: str | None, photos: list[Photo]) -> PlaceSumm
             latitude=sum(point.latitude for point in geo_points) / len(geo_points),
             longitude=sum(point.longitude for point in geo_points) / len(geo_points),
         )
-    ordered = sorted(
-        photos,
-        key=lambda photo: (photo.taken_at or photo.created_at, photo.created_at),
-        reverse=True,
-    )
+    ordered = sorted(photos, key=lambda photo: photo.created_at, reverse=True)
     cover = next((photo for photo in ordered if photo.thumb_key is not None), ordered[0])
     return PlaceSummary(
         location=location,
         photo_count=len(photos),
         geo=geo,
-        start_at=min(taken_times) if taken_times else None,
-        end_at=max(taken_times) if taken_times else None,
+        start_at=min(created_times),
+        end_at=max(created_times),
         cover=cover,
     )
 
@@ -115,11 +111,9 @@ def _matches_location(photo: Photo, location: str) -> bool:
 
 
 def _in_time_range(photo: Photo, query: SearchQuery) -> bool:
-    taken = photo.taken_at
-    if taken is None:
+    created = photo.created_at
+    if query.start is not None and created < query.start:
         return False
-    if query.start is not None and taken < query.start:
-        return False
-    if query.end is not None and taken > query.end:
+    if query.end is not None and created > query.end:
         return False
     return True
