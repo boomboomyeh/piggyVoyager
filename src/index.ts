@@ -58,7 +58,8 @@ function isAllowedPath(pathname: string): boolean {
     ALLOWED_STATIC_PATHS.has(pathname) ||
     pathname.startsWith("/api/") ||
     pathname.startsWith("/icons/") ||
-    pathname.startsWith("/fonts/")
+    pathname.startsWith("/fonts/") ||
+    pathname.startsWith("/mascots/")
   );
 }
 
