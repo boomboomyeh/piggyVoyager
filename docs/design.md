@@ -34,7 +34,7 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 照片区默认只展示缩略图与地点/日期/备注层级；点击「整理照片」进入整理模式后才显示勾选与批量操作
 - 下载格式仅在下载弹窗中选择；上传面板展示已选摘要、批次进度与错误反馈，支持 HEIC/HEIF MIME
 - 手机端地点弹窗为底部抽屉 + 固定操作栏，适配 iOS Safe Area；全局 toast 反馈上传/删除/下载/地点保存结果
-- 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest`、`/icons/`、`/fonts/` 与 `/mascots/`
+- 支持 iPhone 添加到主屏幕以 standalone 方式打开：manifest、apple-touch-icon、`viewport-fit=cover`、theme-color；Worker 白名单放行 `/manifest.webmanifest`、`/icons/`、`/fonts/`、`/mascots/` 与 `/moods/`
 
 **M15 / M16 足迹总览与清新视觉**：
 - 地点仍按规范化后的地点文本精确聚合（非文本相似度、非坐标聚类）；坐标用于组内平均定位
@@ -61,6 +61,14 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 关键图片预取：主动加载前 4 个地点封面与首页前 8 张缩略图（`new Image()` 保持引用，避免重复加载）；总览第一张图由页面自身加载，其余照片继续懒加载。
 - 会话自动登录时，`/api/session` 成功后立即在登录前过渡动画下方启动首页数据与图片预取，过渡结束后直接展示已开始的页面。
 - 收藏/取消收藏、批量收藏、编辑信息/批量改地点均改为乐观更新：立即更新本地状态与对应卡片/灯箱 DOM，后台提交 PATCH；失败时回滚并 toast 错误；成功时对 `/api/places` 做 250ms 防抖静默刷新，不再全量重绘照片网格或重新请求照片列表。
+
+**M20 碎碎念、心情与地图搜索联动**：
+- 界面语义统一：`备注` → `碎碎念`，`标签` → `心情`；上传面板、编辑信息弹窗、搜索框提示与空状态文案同步调整；数据层继续使用 `caption` / `tags` 保持旧数据兼容。
+- 心情选择器：23 个固定预设（严格按约定顺序）+ 1 个自定义，共 24 个 SVG 表情，固定 4 行 × 6 列网格；单选，点击已选项可取消；自定义按钮展开输入框，允许输入任意不在预设中的心情（最长 30 字）；选中态使用淡雾青蓝描边与角标。
+- 旧数据兼容：已有标签若为单个预设直接选中；非预设标签作为自定义值显示；未修改心情时 PATCH 省略 `tags`，保留旧照片的多标签数据。
+- 资源：24 个 SVG 位于 `static/moods/`，Worker 白名单新增 `/moods/`；上传面板与编辑弹窗共用同一套心情组件。
+- 地图搜索联动：地址输入框新增 350ms 防抖自动搜索（至少 2 个字符），保留 Enter 与「搜索」按钮；候选列表紧贴输入框显示加载中/无结果/错误状态，点击候选后填充地点文本、经纬度并移动地图和 marker。
+- 收藏激活态：从珊瑚红改为淡雾青蓝（`--favorite-soft #EEF9FD`、`--favorite-border #8CCFE2`、`--favorite-ink #4F91A7`、`--favorite-hover #E6F6FC`）。
 
 **暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
 
@@ -197,7 +205,7 @@ piggyVoyager/
 │       ├── r2_metadata_repository.py    # MetadataRepositoryProtocol 实现
 │       ├── cookie_auth.py               # AuthProtocol 实现
 │       └── pillow_image_converter.py    # ImageConverterProtocol 实现（Pillow/rawpy/pillow-heif）
-├── static/                              # index.html / app.js / zip.js / style.css / manifest.webmanifest / icons/ / fonts/ / mascots/
+├── static/                              # index.html / app.js / zip.js / style.css / manifest.webmanifest / icons/ / fonts/ / mascots/ / moods/
 ├── tests/                               # 单元测试
 ├── docs/
 │   ├── design.md                        # 本文档

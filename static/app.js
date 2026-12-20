@@ -36,6 +36,34 @@ const PET_PHRASES = [
   "看镜头！",
 ];
 const PET_HIDDEN_QUERY = "(max-width: 760px), (hover: none) and (pointer: coarse)";
+const LOCATION_SEARCH_DEBOUNCE_MS = 350;
+const LOCATION_SEARCH_MIN_CHARS = 2;
+const MOOD_PRESETS = [
+  { name: "开心", icon: "/moods/mood-01.svg" },
+  { name: "惊喜", icon: "/moods/mood-02.svg" },
+  { name: "心动", icon: "/moods/mood-03.svg" },
+  { name: "暖心", icon: "/moods/mood-04.svg" },
+  { name: "满意", icon: "/moods/mood-05.svg" },
+  { name: "幸运", icon: "/moods/mood-06.svg" },
+  { name: "兴奋", icon: "/moods/mood-07.svg" },
+  { name: "激动", icon: "/moods/mood-08.svg" },
+  { name: "平静", icon: "/moods/mood-09.svg" },
+  { name: "一般", icon: "/moods/mood-10.svg" },
+  { name: "犯困", icon: "/moods/mood-11.svg" },
+  { name: "上头", icon: "/moods/mood-12.svg" },
+  { name: "迷茫", icon: "/moods/mood-13.svg" },
+  { name: "难过", icon: "/moods/mood-14.svg" },
+  { name: "烦躁", icon: "/moods/mood-15.svg" },
+  { name: "生气", icon: "/moods/mood-16.svg" },
+  { name: "委屈", icon: "/moods/mood-17.svg" },
+  { name: "无聊", icon: "/moods/mood-18.svg" },
+  { name: "无语", icon: "/moods/mood-19.svg" },
+  { name: "尴尬", icon: "/moods/mood-20.svg" },
+  { name: "紧张", icon: "/moods/mood-21.svg" },
+  { name: "焦躁", icon: "/moods/mood-22.svg" },
+  { name: "累瘫", icon: "/moods/mood-23.svg" },
+];
+const MOOD_CUSTOM_ICON = "/moods/mood-custom.svg";
 const OVERVIEW_MAP_STYLES = [
   { elementType: "geometry", stylers: [{ color: "#f5fbfd" }] },
   { elementType: "labels.text.fill", stylers: [{ color: "#5a6e70" }] },
@@ -114,6 +142,8 @@ const desktopPetState = {
 };
 const petHiddenQuery = window.matchMedia ? window.matchMedia(PET_HIDDEN_QUERY) : null;
 const selectedIds = new Set();
+let uploadMoodPicker = null;
+let editMoodPicker = null;
 const prefetchedImages = new Map();
 const pendingFavoriteIds = new Set();
 let selectedFavoritePending = false;
@@ -127,6 +157,7 @@ const locationEditor = {
   session: 0,
   reverseToken: 0,
   searchToken: 0,
+  searchTimer: null,
 };
 
 async function api(path, options = {}) {
@@ -1126,7 +1157,7 @@ async function loadOverviewPhotos(place, preservePhotoId = null) {
         ? "这组照片还没有可预览的图片"
         : "暂时找不到这组照片";
       placeholder.classList.remove("hidden");
-      $("overview-detail-note").textContent = matched[0]?.caption || "这段回忆还没有写下备注。";
+      $("overview-detail-note").textContent = matched[0]?.caption || "这段回忆还没有写下碎碎念。";
       $("overview-slide-dots").classList.add("hidden");
       $("overview-slide-progress").classList.add("hidden");
       return;
@@ -1188,7 +1219,7 @@ function renderOverviewSlide() {
   } else if (multiple) {
     progress.textContent = `${overviewSlideIndex + 1} / ${total}`;
   }
-  $("overview-detail-note").textContent = photo.caption || "这段回忆还没有写下备注。";
+  $("overview-detail-note").textContent = photo.caption || "这段回忆还没有写下碎碎念。";
 }
 
 function stepOverviewSlide(delta) {
@@ -2476,24 +2507,38 @@ function handleManualCoordInput() {
   }
 }
 
+function clearLocationSearchTimer() {
+  if (locationEditor.searchTimer) {
+    clearTimeout(locationEditor.searchTimer);
+    locationEditor.searchTimer = null;
+  }
+}
+
 function hideSearchResults() {
+  clearLocationSearchTimer();
   locationEditor.searchToken += 1;
   const results = $("location-search-results");
   results.classList.add("hidden");
   results.innerHTML = "";
 }
 
-function renderLocationSearchResults(candidates) {
+function renderLocationSearchState(message, kind = "") {
   const results = $("location-search-results");
   results.innerHTML = "";
+  const status = document.createElement("p");
+  status.className = kind ? `search-result-state ${kind}` : "search-result-state";
+  status.textContent = message;
+  results.appendChild(status);
+  results.classList.remove("hidden");
+}
+
+function renderLocationSearchResults(candidates) {
   if (!candidates.length) {
-    const empty = document.createElement("p");
-    empty.className = "hint";
-    empty.textContent = "未找到匹配地点";
-    results.appendChild(empty);
-    results.classList.remove("hidden");
+    renderLocationSearchState("未找到匹配地点，试试输入更完整的地址，或直接在地图上选点。");
     return;
   }
+  const results = $("location-search-results");
+  results.innerHTML = "";
   for (const candidate of candidates) {
     const button = document.createElement("button");
     button.type = "button";
@@ -2516,14 +2561,15 @@ function selectLocationCandidate(candidate) {
 }
 
 async function performLocationSearch() {
+  clearLocationSearchTimer();
   const query = $("location-search-input").value.trim();
-  if (!query) return;
+  if (!query) {
+    hideSearchResults();
+    return;
+  }
   const token = ++locationEditor.searchToken;
-  const results = $("location-search-results");
-  results.innerHTML = "";
-  results.classList.remove("hidden");
-  results.textContent = "搜索中...";
   $("location-modal-error").textContent = "";
+  renderLocationSearchState("正在搜索地点…", "loading");
   try {
     const data = await api("/api/geo/search", {
       method: "POST",
@@ -2536,10 +2582,22 @@ async function performLocationSearch() {
     renderLocationSearchResults((data && data.candidates) || []);
   } catch (err) {
     if (token !== locationEditor.searchToken) return;
-    results.classList.add("hidden");
-    results.innerHTML = "";
-    $("location-modal-error").textContent = err.message;
+    renderLocationSearchState(`地点搜索失败：${err.message}`, "error");
   }
+}
+
+function scheduleLocationSearch() {
+  clearLocationSearchTimer();
+  locationEditor.searchToken += 1;
+  const query = $("location-search-input").value.trim();
+  if (query.length < LOCATION_SEARCH_MIN_CHARS) {
+    hideSearchResults();
+    return;
+  }
+  locationEditor.searchTimer = setTimeout(() => {
+    locationEditor.searchTimer = null;
+    performLocationSearch();
+  }, LOCATION_SEARCH_DEBOUNCE_MS);
 }
 
 function openLocationEditor(photos) {
@@ -2558,18 +2616,17 @@ function openLocationEditor(photos) {
   locationEditor.geo = initialGeo;
   locationEditor.source = "manual";
   locationEditor.reverseToken += 1;
-  locationEditor.searchToken += 1;
 
   const single = photos.length === 1;
   $("photo-edit-fields").classList.toggle("hidden", !single);
   $("photo-edit-caption").value = single ? first.caption || "" : "";
-  $("photo-edit-tags").value = single ? (first.tags || []).join(", ") : "";
+  if (single) editMoodPicker?.setFromTags(first.tags || []);
+  else editMoodPicker?.clear();
   $("location-edit-text").value = allSameLocation ? first.location || "" : "";
   $("location-edit-lat").value = initialGeo ? formatCoord(initialGeo.latitude) : "";
   $("location-edit-lng").value = initialGeo ? formatCoord(initialGeo.longitude) : "";
   $("location-search-input").value = "";
-  $("location-search-results").classList.add("hidden");
-  $("location-search-results").innerHTML = "";
+  hideSearchResults();
   $("location-modal-title").textContent = single
     ? "编辑信息"
     : `批量改地点（${photos.length} 张）`;
@@ -2590,12 +2647,10 @@ function closeLocationModal() {
   $("location-modal").classList.add("hidden");
   locationEditor.session += 1;
   locationEditor.reverseToken += 1;
-  locationEditor.searchToken += 1;
   locationEditor.ids = [];
   $("location-save-btn").disabled = false;
   $("location-modal-error").textContent = "";
-  $("location-search-results").classList.add("hidden");
-  $("location-search-results").innerHTML = "";
+  hideSearchResults();
   document.body.classList.remove("modal-open");
 }
 
@@ -2616,15 +2671,147 @@ function clearLocationEditor() {
   }
 }
 
-function parseTagInput(value) {
-  return Array.from(
-    new Set(
-      value
-        .split(/[,，]/)
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-    ),
-  );
+function createMoodPicker(containerId) {
+  const container = $(containerId);
+  let selectedPreset = null;
+  let customSelected = false;
+  let customValue = "";
+  let baseline = "";
+  let disabled = false;
+
+  const summary = document.createElement("p");
+  summary.className = "mood-summary hidden";
+  const grid = document.createElement("div");
+  grid.className = "mood-grid";
+  grid.setAttribute("role", "group");
+  grid.setAttribute("aria-label", "心情");
+  const buttons = new Map();
+
+  function currentValue() {
+    if (selectedPreset) return selectedPreset;
+    if (customSelected) {
+      const trimmed = customValue.trim();
+      return trimmed || null;
+    }
+    return null;
+  }
+
+  function updateUI() {
+    const activeKey = customSelected ? "__custom__" : selectedPreset || "";
+    for (const [key, button] of buttons) {
+      const selected = key === activeKey;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+      button.disabled = disabled;
+    }
+    customRow.classList.toggle("hidden", !customSelected);
+    if (customInput.value !== customValue) customInput.value = customValue;
+    customInput.disabled = disabled;
+    const value = currentValue();
+    summary.textContent = value ? `已选：${value}` : "";
+    summary.classList.toggle("hidden", !value);
+  }
+
+  function selectPreset(name) {
+    if (disabled) return;
+    if (selectedPreset === name && !customSelected) {
+      selectedPreset = null;
+    } else {
+      selectedPreset = name;
+      customSelected = false;
+    }
+    updateUI();
+  }
+
+  function selectCustom() {
+    if (disabled) return;
+    selectedPreset = null;
+    customSelected = true;
+    updateUI();
+    customInput.focus();
+  }
+
+  for (const preset of MOOD_PRESETS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mood-option";
+    button.dataset.mood = preset.name;
+    const image = document.createElement("img");
+    image.src = preset.icon;
+    image.alt = "";
+    const label = document.createElement("span");
+    label.textContent = preset.name;
+    button.append(image, label);
+    button.addEventListener("click", () => selectPreset(preset.name));
+    buttons.set(preset.name, button);
+    grid.appendChild(button);
+  }
+
+  const customButton = document.createElement("button");
+  customButton.type = "button";
+  customButton.className = "mood-option";
+  customButton.dataset.mood = "__custom__";
+  const customImage = document.createElement("img");
+  customImage.src = MOOD_CUSTOM_ICON;
+  customImage.alt = "";
+  const customLabel = document.createElement("span");
+  customLabel.textContent = "自定义";
+  customButton.append(customImage, customLabel);
+  customButton.addEventListener("click", selectCustom);
+  buttons.set("__custom__", customButton);
+  grid.appendChild(customButton);
+
+  const customRow = document.createElement("div");
+  customRow.className = "mood-custom-row hidden";
+  const customInput = document.createElement("input");
+  customInput.type = "text";
+  customInput.maxLength = 30;
+  customInput.placeholder = "写下现在的心情";
+  customInput.setAttribute("aria-label", "自定义心情");
+  customInput.addEventListener("input", () => {
+    if (!customSelected) return;
+    customValue = customInput.value;
+    updateUI();
+  });
+  customRow.appendChild(customInput);
+  container.append(summary, grid, customRow);
+  updateUI();
+
+  return {
+    getValue() {
+      return currentValue();
+    },
+    hasChanged() {
+      return (currentValue() || "") !== baseline;
+    },
+    setFromTags(tags) {
+      const list = Array.isArray(tags) ? tags.filter(Boolean) : [];
+      selectedPreset = null;
+      customSelected = false;
+      customValue = "";
+      const first = list[0] || "";
+      if (first) {
+        if (MOOD_PRESETS.some((preset) => preset.name === first)) selectedPreset = first;
+        else {
+          customSelected = true;
+          customValue = first;
+        }
+      }
+      baseline = currentValue() || "";
+      updateUI();
+    },
+    clear() {
+      selectedPreset = null;
+      customSelected = false;
+      customValue = "";
+      baseline = "";
+      updateUI();
+    },
+    setDisabled(value) {
+      disabled = Boolean(value);
+      updateUI();
+    },
+  };
 }
 
 async function saveLocationEditor() {
@@ -2668,13 +2855,20 @@ async function saveLocationEditor() {
     .map((id) => getCurrentPhoto(id))
     .filter((photo) => photo !== null);
   const caption = single ? $("photo-edit-caption").value.trim() : null;
-  const tags = single ? parseTagInput($("photo-edit-tags").value) : null;
+  const moodChanged = single && Boolean(editMoodPicker?.hasChanged());
+  const mood = single && editMoodPicker ? editMoodPicker.getValue() : null;
+  const tags = moodChanged ? (mood ? [mood] : []) : null;
   const optimisticUpdates = previousPhotos.map((photo) => ({
     ...photo,
     location: hasLocation ? locationText : null,
     geo,
     location_source: source,
-    ...(single ? { caption, tags } : {}),
+    ...(single
+      ? {
+          caption,
+          ...(moodChanged ? { tags: tags || [] } : {}),
+        }
+      : {}),
   }));
   for (const updated of optimisticUpdates) {
     applyPhotoUpdateLocally(updated);
@@ -2684,10 +2878,12 @@ async function saveLocationEditor() {
   setAppError("");
   try {
     if (single) {
+      const body = { ...payload, caption };
+      if (moodChanged) body.tags = tags || [];
       const updated = await api(`/api/photos/${ids[0]}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, caption, tags }),
+        body: JSON.stringify(body),
       });
       applyPhotoUpdateLocally(updated);
     } else {
@@ -2824,7 +3020,7 @@ function updateUploadSelection() {
 function setUploadBusy(busy) {
   uploadBusy = busy;
   $("file").disabled = busy;
-  $("tags").disabled = busy;
+  uploadMoodPicker?.setDisabled(busy);
   $("caption").disabled = busy;
   $("submit-upload").disabled = busy;
   $("submit-upload").textContent = busy ? "上传中…" : "开始上传";
@@ -2849,7 +3045,7 @@ function closeUploadPanel() {
 function hideUploadForm() {
   $("upload-form").classList.add("hidden");
   $("file").value = "";
-  $("tags").value = "";
+  uploadMoodPicker?.clear();
   $("caption").value = "";
   setUploadBusy(false);
   setUploadError("");
@@ -2873,7 +3069,8 @@ async function upload() {
     return;
   }
   const batches = splitUploadBatches(valid);
-  const tags = $("tags").value;
+  const mood = uploadMoodPicker ? uploadMoodPicker.getValue() : null;
+  const tags = mood ? mood.replace(/[,，]/g, " ") : "";
   const caption = $("caption").value;
   let uploadedCount = 0;
   setUploadBusy(true);
@@ -3027,6 +3224,7 @@ $("location-cancel-btn").addEventListener("click", closeLocationModal);
 $("location-clear-btn").addEventListener("click", clearLocationEditor);
 $("location-save-btn").addEventListener("click", saveLocationEditor);
 $("location-search-btn").addEventListener("click", performLocationSearch);
+$("location-search-input").addEventListener("input", scheduleLocationSearch);
 $("location-search-input").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
@@ -3097,5 +3295,11 @@ document.addEventListener(
   { capture: true },
 );
 
+function initMoodPickers() {
+  uploadMoodPicker = createMoodPicker("upload-mood-picker");
+  editMoodPicker = createMoodPicker("edit-mood-picker");
+}
+
+initMoodPickers();
 initDesktopPet();
 checkSession();

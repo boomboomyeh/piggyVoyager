@@ -12,7 +12,7 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/splash-prefetch-instant-ui`（M19 首屏预取与即时交互优化）
+- 当前开发分支：`feat/splash-prefetch-instant-ui`（M19 首屏预取与即时交互优化 + M20 碎碎念、心情与地图搜索联动）
 - 最近发布：M8–M16 已合并 `develop` 并部署测试环境验证；M17 已合并 `develop`（2026-12-20，PR #18），CD Test 已触发部署；`main` 仍为 `18c5b89`（M7），后续择机发布生产
 - 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
@@ -50,6 +50,7 @@
 | M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | ✅ 已完成 | 2026-12-20 经 PR #18 rebase 合并 `develop`（`a2671a3`）；17.1–17.4 全部完成，CD Test 已触发；见「M17」章节 |
 | M18 | 体验修复与收藏：品牌图标统一、欢迎开屏按钮、全部回忆卡片对齐、信息编辑、收藏与展示优先 | ✅ 已完成 | 随 PR #19 合并 `develop`；含 18.1–18.5；见「M18」章节 |
 | M19 | 首屏预取与即时交互：开屏/首页数据复用、关键图片预取、收藏与编辑乐观更新 | ✅ 已完成 | 分支 `feat/splash-prefetch-instant-ui`；含 19.1–19.3；见「M19」章节 |
+| M20 | 碎碎念、心情与地图搜索联动：字段语义、24 个 SVG 心情单选、搜索自动联想与候选选择 | ✅ 已完成 | 同分支提交；含 20.1–20.3；见「M20」章节 |
 
 ---
 
@@ -345,6 +346,22 @@
 - `startHomeLoad()` 统一启动 `/api/places` 与照片第一页；`prefetchHomeCriticalImages()` 预加载关键图片并保持引用；`checkSession()` 认证成功后通过 `showApp({ hideSplash: false })` 在过渡期间提前启动首页加载。
 - 收藏（单张/批量）、编辑信息、批量改地点均在提交前立即更新本地照片状态与对应卡片/灯箱 DOM；请求失败回滚并 toast 提示；成功后 250ms 防抖静默刷新地点汇总，不再 `await loadPhotos(...)`。
 - 本地 Playwright + mock API（PATCH 人为延迟 600ms）验证：点击收藏 1ms 内更新且卡片/图片 DOM 节点复用，编辑信息立即关闭弹窗并更新备注，失败时正确回滚；会话恢复在 720ms 过渡期间已发起首页数据请求。
+
+---
+
+## M20 碎碎念、心情与地图搜索联动（已完成，分支 `feat/splash-prefetch-instant-ui`）
+
+| # | 任务 | 状态 |
+|---|------|------|
+| 20.1 | UI 字段与文案：备注/标签改为碎碎念/心情，覆盖上传、编辑、搜索与空状态 | ✅ 已完成 |
+| 20.2 | 心情选择器：23 个预设 + 自定义，24 个 SVG，4×6 单选网格，兼容旧标签 | ✅ 已完成 |
+| 20.3 | 地图搜索联动：350ms 防抖输入联想、明显候选列表、加载/空/错误状态、选择后回填地点与坐标 | ✅ 已完成 |
+
+**执行情况**：
+- 生成 `static/moods/mood-01.svg`–`mood-23.svg` 与 `mood-custom.svg`，严格按 23 个约定名称与顺序；Worker 白名单新增 `/moods/`。
+- 上传面板与编辑弹窗共用单选心情组件：预设点选可取消，自定义展开输入框（30 字上限）；旧多标签未修改时保持原数据。
+- 地图搜索新增输入防抖（≥2 字，350ms），保留 Enter/搜索按钮；结果区显示加载中/无结果/错误；点击候选填充地点、经纬度并移动地图与 marker。
+- 本地 Playwright + mock API 验证：桌面/移动端 4×6 网格、预设与自定义切换、旧多标签保留、仅改碎碎念不改心情、地图候选自动出现与选择回填。
 
 ---
 

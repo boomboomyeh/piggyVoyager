@@ -59,7 +59,8 @@ function isAllowedPath(pathname: string): boolean {
     pathname.startsWith("/api/") ||
     pathname.startsWith("/icons/") ||
     pathname.startsWith("/fonts/") ||
-    pathname.startsWith("/mascots/")
+    pathname.startsWith("/mascots/") ||
+    pathname.startsWith("/moods/")
   );
 }
 

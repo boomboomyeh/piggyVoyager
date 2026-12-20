@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="幸运">
+  <circle cx="48" cy="48" r="43" fill="#f2aab6" stroke="#69404a" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#69404a" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M28 43 Q35 36 42 43"/>
+<path d="M54 43 Q61 36 68 43"/>
+<path d="M36 56 Q48 70 60 56"/>
+<path d="M22 22 l2 4 4 1 -4 1 -2 4 -2 -4 -4 -1 4 -1z" fill="#f7d97d" stroke="none"/>
+<path d="M75 24 l1.5 3 3 0.7 -3 0.7 -1.5 3 -1.5 -3 -3 -0.7 3 -0.7z" fill="#f7d97d" stroke="none"/>
+<circle cx="21" cy="65" r="2" fill="#fff" stroke="none" opacity="0.75"/>
+<circle cx="76" cy="61" r="1.6" fill="#fff" stroke="none" opacity="0.75"/>
+  </g>
+</svg>

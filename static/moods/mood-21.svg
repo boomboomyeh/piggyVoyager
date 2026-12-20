@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="紧张">
+  <circle cx="48" cy="48" r="43" fill="#9fc7dc" stroke="#3f5868" stroke-opacity="0.28" stroke-width="1.5"/>
+  <g fill="none" stroke="#3f5868" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="35" cy="42" r="5.4" fill="#fff" fill-opacity="0.55"/>
+<circle cx="61" cy="42" r="5.4" fill="#fff" fill-opacity="0.55"/>
+<circle cx="35" cy="42" r="2.6" fill="#3f5868" stroke="none"/>
+<circle cx="61" cy="42" r="2.6" fill="#3f5868" stroke="none"/>
+<path d="M37 60 Q42 56 48 60 Q54 64 59 60"/>
+<path d="M21 31 Q18 36 21 38 Q24 36 21 31 Z" fill="#dceefa" stroke="#3f5868" stroke-width="2"/>
+<path d="M76 35 Q73 40 76 42 Q79 40 76 35 Z" fill="#dceefa" stroke="#3f5868" stroke-width="2"/>
+  </g>
+</svg>
