@@ -35,6 +35,10 @@
   --coral: #ffb4a2;
   --coral-deep: #ff9f8a;
   --coral-soft: #ffe4dd;
+  --favorite-soft: #eef9fd;
+  --favorite-border: #8ccfe2;
+  --favorite-ink: #4f91a7;
+  --favorite-hover: #e6f6fc;
   --line: #d8e9e3;
   --teal: #4e8a5f;
   --danger: #ad574e;
@@ -366,8 +370,8 @@ body.splash-active {
   height: 24px;
   border: 2px solid #fff;
   border-radius: 50%;
-  background: var(--coral-soft);
-  color: var(--coral-deep);
+  background: var(--favorite-soft);
+  color: var(--favorite-ink);
   font-size: 12px;
   line-height: 1;
   box-shadow: 0 3px 8px rgba(70, 53, 44, 0.16);
@@ -1787,8 +1791,9 @@ header button,
 }
 
 #favorite-selected:hover {
-  border-color: var(--coral);
-  background: var(--coral-soft);
+  border-color: var(--favorite-border);
+  background: var(--favorite-hover);
+  color: var(--favorite-ink);
 }
 
 #delete-selected {
@@ -1974,14 +1979,15 @@ header button,
 }
 
 .favorite-toggle:hover {
-  border-color: var(--coral);
-  color: var(--coral-deep);
+  border-color: var(--favorite-border);
+  background: var(--favorite-hover);
+  color: var(--favorite-ink);
 }
 
 .favorite-toggle.active {
-  border-color: var(--coral);
-  background: var(--coral-soft);
-  color: var(--coral-deep);
+  border-color: var(--favorite-border);
+  background: var(--favorite-soft);
+  color: var(--favorite-ink);
 }
 
 .empty {
@@ -2151,7 +2157,7 @@ body.lightbox-open {
 }
 
 .lightbox-tool.active {
-  background: rgba(255, 159, 138, 0.4);
+  background: rgba(154, 220, 242, 0.32);
 }
 
 .lightbox-nav {
