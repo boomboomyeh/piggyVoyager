@@ -79,7 +79,7 @@ Cloudflare R2（S3 兼容）
 python -c "import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())"
 ```
 
-将生成的 Base32 密钥分别添加到两人的身份验证器 App（Google Authenticator / 1Password / iOS 密码等）：选择“输入设置密钥”，账户名填写 `PiggyVoyager test` / `PiggyVoyager`，类型选择基于时间（30 秒、6 位数字）。登录时先输入共享口令，再输入验证器当前显示的 6 位验证码。忘记验证器时通过重新生成并更新 `TOTP_SECRET`、重启容器恢复。
+将生成的 Base32 密钥分别添加到两人的身份验证器 App（Google Authenticator / 1Password / iOS 密码等）：选择“输入设置密钥”，账户名填写 `PiggyVoyager test` / `PiggyVoyager`，类型选择基于时间（30 秒、6 位数字）。登录时先输入共享口令，再输入验证器当前显示的 6 位验证码。忘记验证器时通过重新生成并更新 `TOTP_SECRET` 恢复；Worker 检测到容器环境变量指纹变化后会自动重启容器进程。
 
 Google Cloud 侧使用单个 GCP 项目，准备 4 个 API Key 与两个环境对应：
 
@@ -176,7 +176,7 @@ npx wrangler r2 bucket cors list piggyvoyager-photos-test
 | `login_max_failed_attempts` | `LOGIN_MAX_FAILED_ATTEMPTS` | 未在 wrangler 配置中下发 | `5` |
 | `login_failure_window_seconds` | `LOGIN_FAILURE_WINDOW_SECONDS` | 未在 wrangler 配置中下发 | `300` |
 
-> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把 10 个字段（`R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`、`TOTP_SECRET`）传给容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS`、`TOTP_PENDING_MAX_AGE_SECONDS`、`LOGIN_MAX_FAILED_ATTEMPTS` 或 `LOGIN_FAILURE_WINDOW_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
+> 线上 Worker 通过 `src/index.ts` 的 `envVars` 白名单把 10 个字段（`R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`AUTH_PASSWORD`、`SESSION_SECRET_KEY`、`COOKIE_SECURE`、`GOOGLE_MAPS_API_KEY`、`GOOGLE_GEOCODING_API_KEY`、`TOTP_SECRET`）传给容器。`PiggyVoyagerContainer` 会把 `envVars` 的 SHA-256 指纹存入 Durable Object storage；新 Worker 版本首次处理请求时若发现指纹不一致，会自动 `destroy()` 旧容器进程，让下一次请求用最新环境变量启动容器。若需在线上自定义 `R2_ENDPOINT_URL`、`METADATA_INDEX_KEY`、`SESSION_MAX_AGE_SECONDS`、`GOOGLE_GEOCODING_TIMEOUT_SECONDS`、`TOTP_PENDING_MAX_AGE_SECONDS`、`LOGIN_MAX_FAILED_ATTEMPTS` 或 `LOGIN_FAILURE_WINDOW_SECONDS`，需要同时在 `src/index.ts` 的 `Env` 接口与 `envVars` 中转发，并在 `wrangler.jsonc` 对应环境的 `vars` 中添加。
 
 ---
 
@@ -358,7 +358,7 @@ npx wrangler dev --env test
 |------|------|
 | 容器启动失败 / R2 连接错误 | 检查对应环境 `vars` 与 7 个 Secret 是否齐全；R2 Token 是否有对应桶读写权限 |
 | 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 7 个名称都在；重新 `secret put --env <env>` |
-| 登录后仍只有口令输入、没有 TOTP 步骤 | 检查 `TOTP_SECRET` 是否配置且已生效：查看容器启动日志 `totp_enabled=True`；更新 Secret 后需重启容器/重新部署新镜像使新环境变量进入容器；确认 `src/index.ts` 已转发 `TOTP_SECRET` |
+| 登录后仍只有口令输入、没有 TOTP 步骤 | 检查 `TOTP_SECRET` 是否配置且已生效：查看容器启动日志 `totp_enabled=True`；确认 `src/index.ts` 已转发 `TOTP_SECRET`；更新 Secret 后部署新 Worker 版本，首次请求会自动检测环境指纹变化并重启容器 |
 | TOTP 验证码始终错误 | 确认验证器使用 30 秒、6 位、SHA1 和同一 Base32 Secret；确认手机时间自动同步；确认测试/生产 Secret 未混用；同一时间片验证码不可重复使用，需等下一个 30 秒 |
 | 列表偶发不一致/数据丢失 | 确认 `max_instances` 仍为 `1`；确认没有旧 Worker 指向同一 R2 桶 |
 | 登录后 Cookie 未生效 | 线上 `COOKIE_SECURE=true` 且必须走 HTTPS；检查浏览器是否拦截 Cookie |
@@ -366,7 +366,7 @@ npx wrangler dev --env test
 | 浏览器直传/下载报 CORS 错误 | 检查对应桶 CORS 是否包含当前站点 Origin（本地为 `http://localhost:8000` / `http://127.0.0.1:8000`）及 `GET/HEAD/PUT`、`Content-Type`、`Range` |
 | presigned URL 返回 403 / ExpiredRequest | URL 默认 3600 秒过期，刷新页面重新获取；确认电脑时钟准确 |
 | 上传后 confirm 报「文件内容与扩展名不匹配」 | 前端上传时须按 presign 返回的 `headers`（`Content-Type`）PUT，且文件实际格式与扩展名一致 |
-| 更新 Secret 后容器内仍读不到新值 | Cloudflare Container 只在启动时读取 `envVars`；Secret 变更后需等待 `sleepAfter`（10 分钟）空闲休眠后重新唤醒，或重新部署/重建容器实例，新进程才会拿到新 Secret |
+| 更新 Secret 后容器内仍读不到新值 | Cloudflare Container 只在启动时读取 `envVars`。`PiggyVoyagerContainer` 会在 Worker 新版本首次请求时比较环境变量指纹并自动销毁旧容器进程，因此更新 Secret 后部署新版本即可；若仍异常，检查容器启动日志与 `container-env-fingerprint` 状态 |
 | 地图弹窗不显示地图，只有手动输入 | 检查 `/api/config` 是否返回 `google_maps_api_key`、Worker Secret 是否配置；检查 Google Cloud Key 的 Referer 限制是否匹配当前域名、是否启用 Maps JavaScript API；网络无法访问 Google 时自动降级属预期行为 |
 | 地址搜索/逆地理编码无结果 | 检查 `GOOGLE_GEOCODING_API_KEY` 是否配置、是否启用 Geocoding API 且 Key 限制正确；查看容器日志中的 Geocoding 警告（不会打印 Key） |
 | 照片转换后没有自动地点 | 仅 JPEG/HEIC 等 Pillow 可读 EXIF 格式会解析 GPS；CR2 不解析 EXIF GPS；无 GPS 或逆地理编码失败时保留坐标或为空，可在照片上手动「编辑地点」 |
