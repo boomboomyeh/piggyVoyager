@@ -8,6 +8,8 @@ const MAPS_SCRIPT_TIMEOUT_MS = 10000;
 const DEFAULT_MAP_CENTER = { lat: 20, lng: 0 };
 const DEFAULT_MAP_ZOOM = 2;
 const OVERVIEW_SLIDE_INTERVAL_MS = 3000;
+const OVERVIEW_DOT_LIMIT = 12;
+const OVERVIEW_ALL_KEY = "__all_memories__";
 const OVERVIEW_MAP_STYLES = [
   { elementType: "geometry", stylers: [{ color: "#f5fbfd" }] },
   { elementType: "labels.text.fill", stylers: [{ color: "#5a6e70" }] },
@@ -382,6 +384,15 @@ function setPlacesView(view) {
   overviewLoadedCover = "";
 }
 
+function totalOverviewPhotos() {
+  return places.reduce((sum, place) => sum + place.photo_count, 0);
+}
+
+function overviewAllSignature() {
+  const covers = places.map((place) => place.cover_thumb_url || "").join("|");
+  return `${totalOverviewPhotos()}:${covers}`;
+}
+
 function refreshOverview() {
   renderOverviewStats();
   if (placesView !== "overview" || places.length === 0) {
@@ -389,30 +400,14 @@ function refreshOverview() {
     return;
   }
   const named = namedPlaces();
-  if (!named.length) {
-    stopOverviewSlideshow();
-    overviewDetailToken += 1;
-    overviewSelectedKey = null;
-    overviewLoadedKey = null;
-    overviewLoadedCover = "";
-    overviewSlidePhotos = [];
-    renderOverviewDetailEmpty(
-      "还没有带地点的照片",
-      "上传后会自动记录地点，在这里形成你们的足迹总览。",
-    );
-    updateOverviewPinSelection();
-    setOverviewMapState("empty", "还没有带地点的照片，上传后会在地图上留下足迹");
-    return;
-  }
-  let selected = named.find((place) => place.location === overviewSelectedKey);
-  if (!selected) selected = named.find((place) => place.geo) || named[0];
-  const coverKey = selected.cover_thumb_url || "";
-  if (
-    overviewSelectedKey !== selected.location ||
-    overviewLoadedKey !== selected.location ||
-    overviewLoadedCover !== coverKey
-  ) {
-    selectOverviewPlace(selected);
+  const selected =
+    overviewSelectedKey === null
+      ? null
+      : named.find((place) => place.location === overviewSelectedKey) || null;
+  const targetKey = selected ? selected.location : OVERVIEW_ALL_KEY;
+  const targetSignature = selected ? selected.cover_thumb_url || "" : overviewAllSignature();
+  if (overviewLoadedKey !== targetKey || overviewLoadedCover !== targetSignature) {
+    selectOverviewTarget(selected, { preserveSlide: overviewLoadedKey === targetKey });
   } else {
     updateOverviewDetailMeta(selected);
     updateOverviewPinSelection();
@@ -427,7 +422,7 @@ function refreshOverview() {
 
 function renderOverviewStats() {
   const named = namedPlaces();
-  const totalPhotos = places.reduce((sum, place) => sum + place.photo_count, 0);
+  const totalPhotos = totalOverviewPhotos();
   const unplacedPhotos = places
     .filter((place) => place.location === null)
     .reduce((sum, place) => sum + place.photo_count, 0);
@@ -452,14 +447,33 @@ function formatOverviewRange(placeList) {
   return minYear === maxYear ? String(minYear) : `${minYear} – ${maxYear}`;
 }
 
-function renderOverviewDetailEmpty(title, hint) {
-  $("overview-detail-empty").classList.remove("hidden");
-  $("overview-detail-content").classList.add("hidden");
-  $("overview-empty-title").textContent = title;
-  $("overview-empty-hint").textContent = hint;
+function formatOverviewAllDates() {
+  let earliest = null;
+  let latest = null;
+  for (const place of places) {
+    for (const value of [place.start_at, place.end_at]) {
+      if (!value) continue;
+      const time = new Date(value).getTime();
+      if (Number.isNaN(time)) continue;
+      if (earliest === null || time < earliest.time) earliest = { time, value };
+      if (latest === null || time > latest.time) latest = { time, value };
+    }
+  }
+  if (!earliest || !latest) return "";
+  return formatPlaceDates({ start_at: earliest.value, end_at: latest.value });
 }
 
 function updateOverviewDetailMeta(place) {
+  const kicker = $("overview-detail-kicker");
+  if (!place) {
+    kicker.textContent = "ALL OUR MEMORIES";
+    $("overview-detail-title").textContent = "全部回忆";
+    $("overview-detail-date").textContent = formatOverviewAllDates() || "日期未记录";
+    $("overview-detail-count").textContent = `${totalOverviewPhotos()} 张照片`;
+    $("overview-view-photos").textContent = "查看全部照片";
+    return;
+  }
+  kicker.textContent = "ONE PLACE, MANY MEMORIES";
   $("overview-detail-title").textContent = place.location || "未标记地点";
   $("overview-detail-date").textContent = formatPlaceDates(place) || "日期未记录";
   $("overview-detail-count").textContent = `${place.photo_count} 张照片`;
@@ -481,12 +495,19 @@ function renderOverviewDetailShell(place) {
   $("overview-slide-prev").classList.add("hidden");
   $("overview-slide-next").classList.add("hidden");
   $("overview-slide-dots").innerHTML = "";
+  $("overview-slide-dots").classList.add("hidden");
+  $("overview-slide-progress").classList.add("hidden");
 }
 
-function selectOverviewPlace(place, options = {}) {
-  overviewSelectedKey = place.location;
-  overviewLoadedKey = place.location;
-  overviewLoadedCover = place.cover_thumb_url || "";
+function selectOverviewTarget(place, options = {}) {
+  const targetKey = place ? place.location : OVERVIEW_ALL_KEY;
+  const previousPhotoId =
+    options.preserveSlide && overviewLoadedKey === targetKey
+      ? overviewSlidePhotos[overviewSlideIndex]?.id || null
+      : null;
+  overviewSelectedKey = place ? place.location : null;
+  overviewLoadedKey = targetKey;
+  overviewLoadedCover = place ? place.cover_thumb_url || "" : overviewAllSignature();
   stopOverviewSlideshow();
   overviewDetailToken += 1;
   overviewSlidePhotos = [];
@@ -495,7 +516,7 @@ function selectOverviewPlace(place, options = {}) {
   overviewSlideshowFocused = false;
   renderOverviewDetailShell(place);
   updateOverviewPinSelection();
-  loadOverviewPlacePhotos(place);
+  loadOverviewPhotos(place, previousPhotoId);
   if (options.scrollDetail && window.matchMedia("(max-width: 960px)").matches) {
     $("overview-detail").scrollIntoView({
       block: "start",
@@ -504,32 +525,60 @@ function selectOverviewPlace(place, options = {}) {
   }
 }
 
-async function loadOverviewPlacePhotos(place) {
-  const token = overviewDetailToken;
-  try {
+async function fetchOverviewPhotos(place, token) {
+  if (place) {
     const params = new URLSearchParams();
     if (place.location === null) params.set("unplaced", "true");
     else params.set("location", place.location);
     params.set("limit", "100");
     params.set("offset", "0");
-    const photos = await api(`/api/photos?${params.toString()}`);
-    if (token !== overviewDetailToken) return;
-    const matched = (photos || []).filter((photo) =>
-      place.location === null
-        ? !(photo.location || "").trim()
-        : (photo.location || "").trim() === place.location,
-    );
-    const previewable = matched
-      .filter((photo) => photo.display_url || photo.thumb_url)
-      .slice(0, 12);
-    overviewSlidePhotos = previewable;
+    return (await api(`/api/photos?${params.toString()}`)) || [];
+  }
+  const all = [];
+  let offset = 0;
+  while (true) {
+    const params = new URLSearchParams();
+    params.set("limit", "100");
+    params.set("offset", String(offset));
+    const batch = (await api(`/api/photos?${params.toString()}`)) || [];
+    if (token !== overviewDetailToken) return null;
+    all.push(...batch);
+    if (batch.length < 100) break;
+    offset += batch.length;
+  }
+  return all;
+}
+
+async function loadOverviewPhotos(place, preservePhotoId = null) {
+  const token = overviewDetailToken;
+  try {
+    const photos = await fetchOverviewPhotos(place, token);
+    if (photos === null || token !== overviewDetailToken) return;
+    const matched = place
+      ? photos.filter((photo) =>
+          place.location === null
+            ? !(photo.location || "").trim()
+            : (photo.location || "").trim() === place.location,
+        )
+      : photos;
+    const previewable = matched.filter((photo) => photo.display_url || photo.thumb_url);
+    const slides = place ? previewable.slice(0, 12) : previewable;
+    overviewSlidePhotos = slides;
     overviewSlideIndex = 0;
-    if (!previewable.length) {
+    if (preservePhotoId) {
+      const preservedIndex = slides.findIndex((photo) => photo.id === preservePhotoId);
+      if (preservedIndex >= 0) overviewSlideIndex = preservedIndex;
+    }
+    if (!slides.length) {
       $("overview-slide-image").classList.add("hidden");
       const placeholder = $("overview-slide-placeholder");
-      placeholder.textContent = matched.length ? "这组照片还没有可预览的图片" : "暂时找不到这组照片";
+      placeholder.textContent = matched.length
+        ? "这组照片还没有可预览的图片"
+        : "暂时找不到这组照片";
       placeholder.classList.remove("hidden");
       $("overview-detail-note").textContent = matched[0]?.caption || "这段回忆还没有写下备注。";
+      $("overview-slide-dots").classList.add("hidden");
+      $("overview-slide-progress").classList.add("hidden");
       return;
     }
     renderOverviewSlide();
@@ -561,16 +610,22 @@ function renderOverviewSlide() {
   };
   image.src = source;
   if (image.complete && image.naturalWidth > 0) image.classList.add("visible");
-  const multiple = overviewSlidePhotos.length > 1;
+  const total = overviewSlidePhotos.length;
+  const multiple = total > 1;
   $("overview-slide-prev").classList.toggle("hidden", !multiple);
   $("overview-slide-next").classList.toggle("hidden", !multiple);
   const dots = $("overview-slide-dots");
+  const progress = $("overview-slide-progress");
+  const useDots = multiple && total <= OVERVIEW_DOT_LIMIT;
   dots.innerHTML = "";
-  if (multiple) {
+  dots.classList.toggle("hidden", !useDots);
+  progress.classList.toggle("hidden", !multiple || useDots);
+  if (useDots) {
     overviewSlidePhotos.forEach((item, index) => {
       const dot = document.createElement("button");
       dot.type = "button";
-      dot.className = index === overviewSlideIndex ? "overview-slide-dot active" : "overview-slide-dot";
+      dot.className =
+        index === overviewSlideIndex ? "overview-slide-dot active" : "overview-slide-dot";
       dot.setAttribute("aria-label", `第 ${index + 1} 张照片`);
       dot.setAttribute("aria-pressed", String(index === overviewSlideIndex));
       dot.addEventListener("click", () => {
@@ -580,6 +635,8 @@ function renderOverviewSlide() {
       });
       dots.appendChild(dot);
     });
+  } else if (multiple) {
+    progress.textContent = `${overviewSlideIndex + 1} / ${total}`;
   }
   $("overview-detail-note").textContent = photo.caption || "这段回忆还没有写下备注。";
 }
@@ -610,8 +667,10 @@ function startOverviewSlideshow() {
 }
 
 function viewOverviewPlacePhotos() {
-  const place = namedPlaces().find((item) => item.location === overviewSelectedKey);
-  if (!place) return;
+  const place =
+    overviewSelectedKey === null
+      ? null
+      : namedPlaces().find((item) => item.location === overviewSelectedKey) || null;
   activePlace = place;
   $("search-input").value = "";
   setPlacesView("cards");
@@ -656,6 +715,32 @@ function updateOverviewFallbackList() {
   $("overview-list-title").textContent = "全部足迹";
   const list = $("overview-location-list");
   list.innerHTML = "";
+
+  const allButton = document.createElement("button");
+  allButton.type = "button";
+  allButton.className = "overview-list-item overview-list-item-all";
+  allButton.dataset.placeKey = OVERVIEW_ALL_KEY;
+  const allActive = overviewSelectedKey === null;
+  allButton.classList.toggle("active", allActive);
+  allButton.setAttribute("aria-pressed", String(allActive));
+  const allCover = document.createElement("span");
+  allCover.className = "overview-list-cover";
+  allCover.textContent = "全部";
+  const allInfo = document.createElement("span");
+  allInfo.className = "overview-list-info";
+  const allName = document.createElement("span");
+  allName.className = "overview-list-name";
+  allName.textContent = "全部回忆";
+  const allMeta = document.createElement("span");
+  allMeta.className = "overview-list-meta";
+  allMeta.textContent = [`${totalOverviewPhotos()} 张`, formatOverviewAllDates()]
+    .filter(Boolean)
+    .join(" · ");
+  allInfo.append(allName, allMeta);
+  allButton.append(allCover, allInfo);
+  allButton.addEventListener("click", () => selectOverviewTarget(null, { scrollDetail: true }));
+  list.appendChild(allButton);
+
   for (const place of named) {
     const button = document.createElement("button");
     button.type = "button";
@@ -691,7 +776,7 @@ function updateOverviewFallbackList() {
       .join(" · ");
     info.append(name, meta);
     button.append(cover, info);
-    button.addEventListener("click", () => selectOverviewPlace(place, { scrollDetail: true }));
+    button.addEventListener("click", () => selectOverviewTarget(place, { scrollDetail: true }));
     list.appendChild(button);
   }
   updateOverviewPinSelection();
@@ -703,17 +788,22 @@ function clearOverviewMarkers() {
 }
 
 function updateOverviewPinSelection() {
+  const hasSelection = overviewSelectedKey !== null;
   for (const marker of overviewMarkers) {
     const element = marker.overlay && marker.overlay.pinElement;
     if (!element) continue;
     const selected =
-      marker.kind === "cluster"
+      hasSelection &&
+      (marker.kind === "cluster"
         ? marker.places.some((place) => place.location === overviewSelectedKey)
-        : marker.place.location === overviewSelectedKey;
+        : marker.place.location === overviewSelectedKey);
     element.classList.toggle("selected", selected);
   }
   document.querySelectorAll(".overview-list-item").forEach((button) => {
-    const active = button.dataset.placeKey === overviewSelectedKey;
+    const active =
+      button.dataset.placeKey === OVERVIEW_ALL_KEY
+        ? overviewSelectedKey === null
+        : button.dataset.placeKey === overviewSelectedKey;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
@@ -892,7 +982,7 @@ function zoomToOverviewCluster(places) {
     places.map((place) => `${place.geo.latitude},${place.geo.longitude}`),
   );
   if (distinct.size === 1) {
-    selectOverviewPlace(places[0], { scrollDetail: true });
+    selectOverviewTarget(places[0], { scrollDetail: true });
     return;
   }
   const bounds = new overviewMaps.LatLngBounds();
@@ -925,7 +1015,7 @@ function createOverviewPin(place, size, index) {
       button.setAttribute("aria-label", `查看 ${place.location}`);
       button.addEventListener("click", (event) => {
         event.stopPropagation();
-        selectOverviewPlace(place, { scrollDetail: true });
+        selectOverviewTarget(place, { scrollDetail: true });
       });
       const photo = document.createElement("span");
       photo.className = "overview-pin-photo";
