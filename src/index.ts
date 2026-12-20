@@ -29,32 +29,41 @@ declare global {
 
 const ENV_FINGERPRINT_KEY = "container-env-fingerprint";
 
+function containerEnvVars(env: Cloudflare.Env): Record<string, string> {
+  return {
+    R2_ACCOUNT_ID: env.R2_ACCOUNT_ID,
+    R2_BUCKET_NAME: env.R2_BUCKET_NAME,
+    R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
+    AUTH_PASSWORD: env.AUTH_PASSWORD,
+    SESSION_SECRET_KEY: env.SESSION_SECRET_KEY,
+    COOKIE_SECURE: env.COOKIE_SECURE,
+    GOOGLE_MAPS_API_KEY: env.GOOGLE_MAPS_API_KEY,
+    GOOGLE_GEOCODING_API_KEY: env.GOOGLE_GEOCODING_API_KEY,
+    TOTP_SECRET: env.TOTP_SECRET,
+  };
+}
+
 async function sha256Hex(value: string): Promise<string> {
   const encoded = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", encoded);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function envFingerprint(envVars: Record<string, string>): Promise<string> {
+  const entries = Object.entries(envVars).sort(([left], [right]) => left.localeCompare(right));
+  return await sha256Hex(JSON.stringify(entries));
+}
+
 export class PiggyVoyagerContainer extends Container {
   defaultPort = 8080;
   sleepAfter = "10m";
 
-  private envCheck: Promise<void> | null = null;
+  private envFingerprintValue: string | null = null;
 
   constructor(ctx: DurableObjectState<{}>, env: Cloudflare.Env) {
     super(ctx, env);
-    this.envVars = {
-      R2_ACCOUNT_ID: env.R2_ACCOUNT_ID,
-      R2_BUCKET_NAME: env.R2_BUCKET_NAME,
-      R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID,
-      R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
-      AUTH_PASSWORD: env.AUTH_PASSWORD,
-      SESSION_SECRET_KEY: env.SESSION_SECRET_KEY,
-      COOKIE_SECURE: env.COOKIE_SECURE,
-      GOOGLE_MAPS_API_KEY: env.GOOGLE_MAPS_API_KEY,
-      GOOGLE_GEOCODING_API_KEY: env.GOOGLE_GEOCODING_API_KEY,
-      TOTP_SECRET: env.TOTP_SECRET,
-    };
+    this.envVars = containerEnvVars(env);
     console.log("PiggyVoyagerContainer env configured", {
       mapsKeyConfigured: Boolean(env.GOOGLE_MAPS_API_KEY),
       geocodingKeyConfigured: Boolean(env.GOOGLE_GEOCODING_API_KEY),
@@ -62,31 +71,23 @@ export class PiggyVoyagerContainer extends Container {
     });
   }
 
-  private async syncContainerWithEnv(): Promise<void> {
-    const envEntries = Object.entries(this.envVars ?? {}).sort(([left], [right]) =>
-      left.localeCompare(right),
-    );
-    const fingerprint = await sha256Hex(JSON.stringify(envEntries));
-    const stored = await this.ctx.storage.get<string>(ENV_FINGERPRINT_KEY);
-    if (stored === fingerprint) {
+  async syncEnvironment(
+    envVars: Record<string, string>,
+    fingerprint: string,
+  ): Promise<void> {
+    this.envVars = envVars;
+    if (this.envFingerprintValue === fingerprint) {
       return;
     }
-    if (this.ctx.container?.running) {
-      console.log("PiggyVoyagerContainer env changed; restarting container");
-      await this.destroy();
+    const stored = await this.ctx.storage.get<string>(ENV_FINGERPRINT_KEY);
+    if (stored !== fingerprint) {
+      if (this.ctx.container?.running) {
+        console.log("PiggyVoyagerContainer env changed; restarting container");
+        await this.destroy();
+      }
+      await this.ctx.storage.put(ENV_FINGERPRINT_KEY, fingerprint);
     }
-    await this.ctx.storage.put(ENV_FINGERPRINT_KEY, fingerprint);
-  }
-
-  override async fetch(request: Request): Promise<Response> {
-    try {
-      this.envCheck ??= this.syncContainerWithEnv();
-      await this.envCheck;
-    } catch (error) {
-      this.envCheck = null;
-      throw error;
-    }
-    return await super.fetch(request);
+    this.envFingerprintValue = fingerprint;
   }
 }
 
@@ -124,6 +125,13 @@ export default {
       return notFoundResponse();
     }
     const container = getContainer(env.PIGGYVOYAGER, "main");
+    const envVars = containerEnvVars(env);
+    const fingerprint = await envFingerprint(envVars);
+    try {
+      await container.syncEnvironment(envVars, fingerprint);
+    } catch (error) {
+      console.error("Failed to sync container environment", error);
+    }
     return container.fetch(request);
   },
 };
