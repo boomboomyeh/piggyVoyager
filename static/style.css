@@ -810,6 +810,20 @@ header button,
   margin: 24px calc(20px + var(--safe-right)) 0 calc(20px + var(--safe-left));
 }
 
+.photos-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#hidden-photos-toggle[aria-pressed="true"] {
+  border-color: var(--primary-border);
+  background: var(--berry);
+  color: var(--primary-ink);
+}
+
 .ghost-btn {
   min-height: 44px;
   padding: 8px 14px;
@@ -1850,6 +1864,10 @@ header button,
   box-shadow: var(--shadow-soft);
 }
 
+.photo-card.hidden-photo {
+  border-style: dashed;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -2100,6 +2118,13 @@ header button,
   min-height: 34px;
 }
 
+.photo-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .favorite-toggle {
   display: inline-flex;
   flex: none;
@@ -2137,6 +2162,43 @@ header button,
   border-color: var(--favorite-border);
   background: var(--favorite-soft);
   color: var(--favorite-ink);
+}
+
+.photo-meta-actions .favorite-toggle {
+  margin-left: 0;
+}
+
+.hide-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.hide-toggle:hover {
+  border-color: var(--primary-border);
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.hide-toggle.active {
+  border-color: var(--primary-border);
+  background: var(--berry);
+  color: var(--primary-ink);
+  font-weight: 600;
 }
 
 .empty {
@@ -3257,7 +3319,8 @@ body.modal-open {
     box-shadow: none;
   }
 
-  .favorite-toggle {
+  .favorite-toggle,
+  .hide-toggle {
     min-width: 40px;
     min-height: 40px;
   }
@@ -3313,7 +3376,7 @@ body.modal-open {
   }
 
   body.has-selection-bar .photos-section {
-    padding-bottom: calc(190px + var(--safe-bottom));
+    padding-bottom: calc(240px + var(--safe-bottom));
   }
 
   .back-to-top {
@@ -3325,7 +3388,7 @@ body.modal-open {
   }
 
   body.has-selection-bar .back-to-top {
-    bottom: calc(196px + var(--safe-bottom));
+    bottom: calc(246px + var(--safe-bottom));
   }
 
   .pagination {

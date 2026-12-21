@@ -44,6 +44,7 @@ async def list_photos(
     end: AwareDatetime | None = None,
     format: ImageFormat | None = None,
     favorite: bool | None = None,
+    hidden: bool = False,
     limit: int = 100,
     offset: int = 0,
 ) -> dict:
@@ -56,6 +57,7 @@ async def list_photos(
         end=end,
         source_format=format,
         favorite=favorite,
+        hidden=hidden,
     )
     matched = album.list_photos(query, limit=limit, offset=offset)
     response.headers["X-Total-Count"] = str(album.count_photos(query))
@@ -79,6 +81,7 @@ class PhotoUpdateRequest(BaseModel):
     caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
     tags: list[str] | None = None
     favorite: bool | None = None
+    hidden: bool | None = None
 
 
 class BatchPhotoUpdateRequest(PhotoUpdateRequest):
@@ -426,6 +429,7 @@ def _build_photo_update(body: PhotoUpdateRequest) -> PhotoUpdate:
         caption=(body.caption or "") if "caption" in fields else None,
         tags=(body.tags or []) if "tags" in fields else None,
         favorite=body.favorite if "favorite" in fields else None,
+        hidden=body.hidden if "hidden" in fields else None,
         location_set=bool({"location", "geo", "source"} & fields),
         location=body.location,
         geo=body.geo,

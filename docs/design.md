@@ -86,6 +86,10 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 上传面板展示总体进度条（已上传字节 / 总字节、百分比、已完成 / 总文件数）、阶段提示（准备 / 上传 / 保存）和单文件状态（等待、上传中 x%、已上传等待保存、保存中、已完成、失败）。
 - 进度条使用 `role="progressbar"` 与 `aria-valuenow` / `aria-valuetext`；关闭面板或重新选择文件时清理进度状态；不涉及后端 API、重试队列、分片或转换状态轮询（由 Issue #8 后续阶段处理）。
 
+**M26 隐藏照片（Issue #38）**：
+- `Photo.hidden: bool = False`（兼容旧索引缺省未隐藏）；隐藏不删除原图与元数据；`SearchQuery.hidden` 默认 `false` 只返回未隐藏照片，`hidden=true` 只返回隐藏照片；`/api/places` 分组统计与封面默认排除隐藏照片；`GET /api/photos/{id}` 仍可直接访问隐藏照片；`PATCH /api/photos/{id}` 与 `PATCH /api/photos/batch` 支持 `hidden`。
+- 前端足迹卡片新增「隐藏照片 / 返回正常照片」入口：隐藏视图按当前地点/全部回忆筛选并分页展示隐藏照片（卡片显示虚线边框与「显示」按钮）；单张可通过卡片或灯箱按钮隐藏/取消隐藏；多选工具栏「隐藏所选 / 取消隐藏」支持批量切换；隐藏或取消隐藏后刷新当前页与地点汇总。
+
 **M25 统一批量编辑与上传元数据（Issue #36）**：
 - 新增 `PATCH /api/photos/batch` 统一批量部分更新接口，支持碎碎念/心情/地点/收藏，字段省略=不修改、空值=清空、非空=设置；一次锁内原子保存索引，失败回滚；旧的 `batch-location` / `batch-favorite` 暂时保留兼容。
 - 前端多选编辑弹窗对碎碎念/心情/地点提供「不修改 / 清空 / 设置」三态单选，默认不修改；单张编辑保持既有行为；批量收藏切换到统一接口。
@@ -256,6 +260,7 @@ piggyVoyager/
 | `tags` | `list[str]` | 否 | 心情标签列表（界面单选，保留旧多标签数据兼容），默认 `[]` |
 | `caption` | `str` | 否 | 碎碎念/说明（界面文案为「碎碎念」），默认 `""` |
 | `favorite` | `bool` | 否 | 是否收藏，默认 `false`；旧索引缺省自动为未收藏 |
+| `hidden` | `bool` | 否 | 是否隐藏，默认 `false`；旧索引缺省自动为未隐藏；隐藏不删除原图与元数据 |
 | `created_at` | `AwareDatetime` | 是 | 上传/入库时间（UTC，必须带时区）；全站统一作为照片时间戳 |
 | `updated_at` | `AwareDatetime` | 是 | 最后修改时间（必须带时区） |
 | `source_format` | `ImageFormat \| None` | 否 | 原始上传格式（`jpeg/png/webp/cr2/heif`）；旧记录为 `None` |
@@ -384,7 +389,7 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`location_exact`（`true` 时按规范化地点文本忽略大小写精确匹配，默认 `false` 为子串匹配）、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`favorite`（`true`/`false`，按收藏过滤）、`limit`（默认 100）、`offset`（默认 0）；响应头 `X-Total-Count` 返回过滤后的照片总数，响应体 `{"data": [...]}`；按 `created_at`（上传时间）升序返回，每项包含 `favorite`/`geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
+| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`location_exact`（`true` 时按规范化地点文本忽略大小写精确匹配，默认 `false` 为子串匹配）、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`favorite`（`true`/`false`，按收藏过滤）、`hidden`（默认 `false` 只返回未隐藏照片；`true` 只返回隐藏照片）、`limit`（默认 100）、`offset`（默认 0）；响应头 `X-Total-Count` 返回过滤后的照片总数，响应体 `{"data": [...]}`；按 `created_at`（上传时间）升序返回，每项包含 `favorite`/`hidden`/`geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`）；`/api/places` 统计与封面默认排除隐藏照片，`GET /api/photos/{id}` 仍可直接访问隐藏照片 |
 | GET | `/api/photos/{id}` | 是 | 单条元数据（含 `thumb_url`/`display_url`）；不存在返回 404 |
 | GET | `/api/photos/{id}/content` | 是 | 兼容取图：二进制流式返回并透传 `Content-Type`；`variant=original`（默认）\| `thumb` \| `webp` \| `jpeg`；对应版本不存在返回 404 |
 | POST | `/api/photos/presign` | 是 | 直传准备：JSON `{"files": [{"index", "filename", "size"}, ...]}`；校验扩展名/大小，返回 `{"data": {"items": [{"index", "filename", "photo_id", "key", "upload_url", "headers", "expires_in"}], "errors": [{"index", "filename", "code", "message"}]}}`；`upload_url` 为绑定 `Content-Type` 的 presigned PUT URL |
@@ -395,8 +400,8 @@ piggyVoyager/
 | POST | `/api/photos/batch-delete` | 是 | 批量删除，JSON `{"ids": ["uuid", ...]}`；返回 `{"data": {"deleted": ["uuid", ...], "missing": ["uuid", ...]}}` |
 | POST | `/api/photos/download-links` | 是 | 直连下载链接：JSON `{"ids": ["uuid", ...], "formats": ["original" \| "webp" \| "jpeg"]}`（默认 `["original"]`，可多选）；每张照片按所选格式生成条目，同图同 key 去重，非 CR2 的 `jpeg` 或缺失的 `webp` 回退原图；返回 `{"data": {"files": [{"filename", "url"}]}}`（presigned GET URL）；无有效照片返回 404 |
 | POST | `/api/photos/download` | 是 | 兼容保留的后端流式 ZIP 接口：JSON `{"ids": [...], "format": "original" \| "webp" \| "jpeg"}`，返回 `application/zip` |
-| PATCH | `/api/photos/{id}` | 是 | 单张部分更新：JSON 可包含 `location`/`geo`/`source`、`caption`、`tags`、`favorite`；省略字段保持不变；`location` 与 `geo` 同时为空时清空地点/坐标/来源，否则必须指定 `source`；`caption` 最长 500 字符，`tags` 自动裁剪去重；返回更新后的 Photo（含 URL）；不存在返回 404 |
-| PATCH | `/api/photos/batch` | 是 | 统一批量部分更新：JSON `{"ids": [...], "caption"?, "tags"?, "favorite"?, "location"?, "geo"?, "source"?}`；省略字段保持不变；`caption: ""/null` 清空、`tags: []/null` 清空，地点字段同时为空时清空地点/坐标/来源，否则必须提供 `source`；一次锁内原子保存索引，失败回滚；返回 `{"data": {"updated": [...], "missing": [...]}}`；`ids` 去重且不可为空 |
+| PATCH | `/api/photos/{id}` | 是 | 单张部分更新：JSON 可包含 `location`/`geo`/`source`、`caption`、`tags`、`favorite`、`hidden`；省略字段保持不变；`location` 与 `geo` 同时为空时清空地点/坐标/来源，否则必须指定 `source`；`caption` 最长 500 字符，`tags` 自动裁剪去重；返回更新后的 Photo（含 URL）；不存在返回 404 |
+| PATCH | `/api/photos/batch` | 是 | 统一批量部分更新：JSON `{"ids": [...], "caption"?, "tags"?, "favorite"?, "hidden"?, "location"?, "geo"?, "source"?}`；省略字段保持不变；`caption: ""/null` 清空、`tags: []/null` 清空，地点字段同时为空时清空地点/坐标/来源，否则必须提供 `source`；一次锁内原子保存索引，失败回滚；返回 `{"data": {"updated": [...], "missing": [...]}}`；`ids` 去重且不可为空 |
 | PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点（兼容保留）：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张地点；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
 | PATCH | `/api/photos/batch-favorite` | 是 | 批量收藏或取消收藏（兼容保留）：JSON `{"ids": [...], "favorite": true \| false}`；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
 

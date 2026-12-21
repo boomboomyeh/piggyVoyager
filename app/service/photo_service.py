@@ -84,6 +84,7 @@ class PhotoUpdate:
     caption: str | None = None
     tags: list[str] | None = None
     favorite: bool | None = None
+    hidden: bool | None = None
     location_set: bool = False
     location: str | None = None
     geo: GeoPoint | None = None
@@ -508,6 +509,8 @@ def _build_photo_changes(update: PhotoUpdate) -> dict[str, object]:
         changes["tags"] = _normalize_tags(update.tags)
     if update.favorite is not None:
         changes["favorite"] = update.favorite
+    if update.hidden is not None:
+        changes["hidden"] = update.hidden
     return changes
 
 

@@ -182,7 +182,10 @@
     <section id="photos-section" class="photos-section hidden">
       <div class="section-heading">
         <h2 id="photos-title">全部回忆</h2>
-        <button id="organize-toggle" class="ghost-btn hidden" type="button" aria-pressed="false">整理照片</button>
+        <div class="photos-heading-actions">
+          <button id="hidden-photos-toggle" class="ghost-btn" type="button" aria-pressed="false">隐藏照片</button>
+          <button id="organize-toggle" class="ghost-btn hidden" type="button" aria-pressed="false">整理照片</button>
+        </div>
       </div>
 
     <div id="selection-bar" class="toolbar hidden" role="region" aria-label="照片选择与整理">
@@ -193,6 +196,7 @@
       <div class="toolbar-actions">
         <button id="edit-location-selected" disabled>编辑信息</button>
         <button id="favorite-selected" disabled>收藏所选</button>
+        <button id="hide-selected" disabled>隐藏所选</button>
         <button id="delete-selected" disabled>删除所选</button>
         <button id="download-selected" disabled>下载所选</button>
       </div>
@@ -226,6 +230,7 @@
     <div class="lightbox-tools">
       <button id="lightbox-edit-info" class="lightbox-tool" type="button">编辑信息</button>
       <button id="lightbox-favorite" class="lightbox-tool" type="button" aria-pressed="false">收藏</button>
+      <button id="lightbox-hide" class="lightbox-tool" type="button" aria-pressed="false">隐藏</button>
     </div>
     <button id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="上一张">‹</button>
     <img id="lightbox-image" alt="">

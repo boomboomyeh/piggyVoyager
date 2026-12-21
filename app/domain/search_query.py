@@ -17,3 +17,4 @@ class SearchQuery(BaseModel):
     end: AwareDatetime | None = None
     source_format: ImageFormat | None = None
     favorite: bool | None = None
+    hidden: bool = False

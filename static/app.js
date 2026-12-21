@@ -144,6 +144,7 @@ let photosLoadToken = 0;
 let places = [];
 let activePlace = null;
 let placesView = "overview";
+let hiddenViewActive = false;
 let organizeMode = false;
 let overviewMap = null;
 let overviewMaps = null;
@@ -954,6 +955,8 @@ function showLogin() {
   $("page-size").value = String(DEFAULT_PAGE_SIZE);
   places = [];
   activePlace = null;
+  hiddenViewActive = false;
+  updateHiddenPhotosToggle();
   updatePlacesViewVisibility();
   showPasswordStep();
   $("login-view").classList.remove("hidden");
@@ -1044,7 +1047,8 @@ function placeKey(place) {
 }
 
 function activePhotoKey() {
-  return activePlace ? placeKey(activePlace) : OVERVIEW_ALL_KEY;
+  const selection = activePlace ? placeKey(activePlace) : OVERVIEW_ALL_KEY;
+  return `${hiddenViewActive ? "hidden" : "visible"}:${selection}`;
 }
 
 function overviewSelectionKey() {
@@ -1081,10 +1085,33 @@ function formatPlaceDates(place) {
   return start || end;
 }
 
+function updateHiddenPhotosToggle() {
+  const button = $("hidden-photos-toggle");
+  if (!button) return;
+  button.textContent = hiddenViewActive ? "返回正常照片" : "隐藏照片";
+  button.setAttribute("aria-pressed", String(hiddenViewActive));
+}
+
+function setHiddenViewActive(active) {
+  const next = Boolean(active);
+  if (next === hiddenViewActive) return;
+  hiddenViewActive = next;
+  selectedIds.clear();
+  updateHiddenPhotosToggle();
+  renderPlaceSelection();
+  if (placesView === "cards") loadPhotos(0);
+  else updateSelectionBar();
+}
+
 function renderPlaceSelection() {
-  $("photos-title").textContent = activePlace
+  const selectionTitle = activePlace
     ? activePlace.location || "未标记地点"
     : "全部回忆";
+  $("photos-title").textContent = hiddenViewActive
+    ? activePlace
+      ? `${selectionTitle} · 隐藏照片`
+      : "隐藏照片"
+    : selectionTitle;
   renderPlaces();
 }
 
@@ -1152,7 +1179,8 @@ function renderPlaces() {
 function selectPlace(place, options = {}) {
   const nextPlace = place || null;
   const nextKey = nextPlace ? placeKey(nextPlace) : OVERVIEW_ALL_KEY;
-  const changed = nextKey !== activePhotoKey();
+  const currentKey = activePlace ? placeKey(activePlace) : OVERVIEW_ALL_KEY;
+  const changed = nextKey !== currentKey;
   if (!changed && placesView === "cards") return;
   activePlace = nextPlace;
   if (changed) renderPlaceSelection();
@@ -1225,6 +1253,11 @@ function setPlacesView(view) {
   updatePlacesViewButtons();
   updatePlacesViewVisibility();
   if (placesView === "overview") {
+    if (hiddenViewActive) {
+      hiddenViewActive = false;
+      updateHiddenPhotosToggle();
+      renderPlaceSelection();
+    }
     if (activePlace && activePlace.location === null) {
       activePlace = null;
       renderPlaceSelection();
@@ -2180,6 +2213,7 @@ async function loadPhotos(page = 0, preserveSelection = false) {
     if (activePlace.location === null) params.set("unplaced", "true");
     else params.set("location", activePlace.location);
   }
+  if (hiddenViewActive) params.set("hidden", "true");
   params.set("limit", String(pageSize));
   params.set("offset", String(page * pageSize));
 
@@ -2287,12 +2321,14 @@ function renderPhotos(photos) {
   const grid = $("photo-grid");
   grid.innerHTML = "";
   if (photos.length === 0) {
-    grid.innerHTML = '<p class="empty">还没有照片，记录第一段旅行回忆吧 💕</p>';
+    grid.innerHTML = hiddenViewActive
+      ? '<p class="empty">还没有隐藏的照片</p>'
+      : '<p class="empty">还没有照片，记录第一段旅行回忆吧 💕</p>';
     return;
   }
   for (const photo of photos) {
     const card = document.createElement("figure");
-    card.className = "photo-card";
+    card.className = photo.hidden ? "photo-card hidden-photo" : "photo-card";
     card.dataset.photoId = photo.id;
 
     const actions = document.createElement("div");
@@ -2411,7 +2447,19 @@ function renderPhotos(photos) {
       const current = getCurrentPhoto(photo.id) || photo;
       setPhotoFavorite(photo.id, !current.favorite);
     });
-    metaRow.appendChild(favoriteButton);
+    const hideButton = document.createElement("button");
+    hideButton.type = "button";
+    hideButton.className = "hide-toggle";
+    updateHideButton(hideButton, photo);
+    hideButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const current = getCurrentPhoto(photo.id) || photo;
+      setPhotoHidden(photo.id, !current.hidden);
+    });
+    const metaActions = document.createElement("div");
+    metaActions.className = "photo-meta-actions";
+    metaActions.append(favoriteButton, hideButton);
+    metaRow.appendChild(metaActions);
     caption.appendChild(metaRow);
     card.appendChild(caption);
     grid.appendChild(card);
@@ -2454,6 +2502,19 @@ function updateLightboxDetails(photo) {
   if (!details.length) details.push(photo.filename);
   $("lightbox-caption").textContent = details.join(" · ");
   updateFavoriteButton($("lightbox-favorite"), photo, true);
+  updateHideButton($("lightbox-hide"), photo, true);
+}
+
+function updateHideButton(button, photo, isLightbox = false) {
+  if (!button) return;
+  const hidden = Boolean(photo.hidden);
+  button.classList.toggle("active", hidden);
+  button.textContent = hidden ? (isLightbox ? "取消隐藏" : "显示") : "隐藏";
+  button.setAttribute("aria-pressed", String(hidden));
+  button.setAttribute(
+    "aria-label",
+    hidden ? `取消隐藏 ${photo.filename}` : `隐藏 ${photo.filename}`,
+  );
 }
 
 function updatePhotoCard(photo) {
@@ -2492,6 +2553,9 @@ function updatePhotoCard(photo) {
   }
   const favoriteButton = card.querySelector(".favorite-toggle");
   if (favoriteButton) updateFavoriteButton(favoriteButton, photo);
+  card.classList.toggle("hidden-photo", Boolean(photo.hidden));
+  const hideButton = card.querySelector(".hide-toggle");
+  if (hideButton) updateHideButton(hideButton, photo);
   const image = card.querySelector(".photo-media-image");
   if (image) image.alt = photo.caption || photo.location || photo.filename;
   const openButton = card.querySelector(".photo-open");
@@ -2565,6 +2629,48 @@ async function setSelectedFavorite(favorite) {
     showToast(err.message, "error");
   } finally {
     selectedFavoritePending = false;
+  }
+}
+
+async function setPhotoHidden(photoId, hidden) {
+  const photo = getCurrentPhoto(photoId);
+  if (!photo) return;
+  setAppError("");
+  try {
+    const updated = await api(`/api/photos/${photoId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hidden }),
+    });
+    applyPhotoUpdateLocally(updated);
+    if (lightboxPhoto && lightboxPhoto.id === photoId) closeLightbox();
+    showToast(hidden ? "照片已隐藏" : "已取消隐藏");
+    const targetPage = currentPage > 0 && currentPhotos.length <= 1 ? currentPage - 1 : currentPage;
+    await Promise.all([loadPhotos(targetPage), loadPlaces()]);
+  } catch (err) {
+    setAppError(err.message);
+    showToast(err.message, "error");
+  }
+}
+
+async function setSelectedHidden(hidden) {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return;
+  setAppError("");
+  try {
+    await api("/api/photos/batch", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids, hidden }),
+    });
+    selectedIds.clear();
+    showToast(hidden ? `已隐藏 ${ids.length} 张照片` : `已取消隐藏 ${ids.length} 张照片`);
+    const targetPage =
+      currentPage > 0 && currentPhotos.length <= ids.length ? currentPage - 1 : currentPage;
+    await Promise.all([loadPhotos(targetPage), loadPlaces()]);
+  } catch (err) {
+    setAppError(err.message);
+    showToast(err.message, "error");
   }
 }
 
@@ -2657,8 +2763,14 @@ function updateSelectionBar() {
   $("selected-count").textContent = `已选 ${count} 张`;
   $("edit-location-selected").textContent = count > 1 ? "批量编辑" : "编辑信息";
   $("favorite-selected").textContent = allFavorite ? "取消收藏" : "收藏所选";
+  const allHidden =
+    selectedPhotos.length > 0
+      ? selectedPhotos.every((photo) => Boolean(photo.hidden))
+      : hiddenViewActive;
+  $("hide-selected").textContent = allHidden ? "取消隐藏" : "隐藏所选";
   $("edit-location-selected").disabled = count === 0;
   $("favorite-selected").disabled = count === 0;
+  $("hide-selected").disabled = count === 0;
   $("delete-selected").disabled = count === 0;
   $("download-selected").disabled = count === 0;
   const selectAll = $("select-all");
@@ -4062,6 +4174,18 @@ $("favorite-selected").addEventListener("click", () => {
   const allFavorite =
     selectedPhotos.length > 0 && selectedPhotos.every((photo) => Boolean(photo.favorite));
   setSelectedFavorite(!allFavorite);
+});
+$("hidden-photos-toggle").addEventListener("click", () => {
+  setHiddenViewActive(!hiddenViewActive);
+});
+$("hide-selected").addEventListener("click", () => {
+  const selectedPhotos = currentPhotos.filter((photo) => selectedIds.has(photo.id));
+  const allHidden =
+    selectedPhotos.length > 0 && selectedPhotos.every((photo) => Boolean(photo.hidden));
+  setSelectedHidden(!allHidden);
+});
+$("lightbox-hide").addEventListener("click", () => {
+  if (lightboxPhoto) setPhotoHidden(lightboxPhoto.id, !lightboxPhoto.hidden);
 });
 $("lightbox").addEventListener("click", (event) => {
   if (event.target === $("lightbox")) closeLightbox();
