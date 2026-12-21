@@ -625,8 +625,21 @@ function schedulePetAutoReact() {
     ) {
       return;
     }
-    reactDesktopPet();
+    autoSwitchDesktopPet();
   }, PET_IDLE_REACT_MS);
+}
+
+function randomPetPhrase() {
+  return PET_PHRASES[Math.floor(Math.random() * PET_PHRASES.length)];
+}
+
+function showPetHeart() {
+  const pet = desktopPetState;
+  pet.el.classList.remove("heart");
+  void pet.el.offsetWidth;
+  pet.el.classList.add("heart");
+  clearTimeout(pet.heartTimer);
+  pet.heartTimer = setTimeout(() => pet.el.classList.remove("heart"), 1000);
 }
 
 function randomPetReaction() {
@@ -636,22 +649,36 @@ function randomPetReaction() {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+function randomPetAutoGif() {
+  const current = desktopPetState.image.getAttribute("src");
+  const pool = [PET_BASE_GIF, ...PET_REACTION_GIFS];
+  const candidates = pool.filter((src) => src !== current);
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
+function autoSwitchDesktopPet() {
+  const pet = desktopPetState;
+  if (!pet.active) return;
+  showPetSpeech(randomPetPhrase());
+  if (prefersReducedMotion()) return;
+  clearTimeout(pet.reactionTimer);
+  pet.reactionTimer = null;
+  setPetGif(randomPetAutoGif());
+  showPetHeart();
+  schedulePetAutoReact();
+}
+
 function reactDesktopPet() {
   const pet = desktopPetState;
   if (!pet.active) return;
-  showPetSpeech(PET_PHRASES[Math.floor(Math.random() * PET_PHRASES.length)]);
+  showPetSpeech(randomPetPhrase());
   if (prefersReducedMotion()) return;
-  const reaction = randomPetReaction();
-  setPetGif(reaction);
-  pet.el.classList.remove("heart");
-  void pet.el.offsetWidth;
-  pet.el.classList.add("heart");
+  setPetGif(randomPetReaction());
+  showPetHeart();
   clearTimeout(pet.reactionTimer);
   pet.reactionTimer = setTimeout(() => {
     if (pet.active) setPetGif(PET_BASE_GIF);
   }, 1900);
-  clearTimeout(pet.heartTimer);
-  pet.heartTimer = setTimeout(() => pet.el.classList.remove("heart"), 1000);
   schedulePetAutoReact();
 }
 
