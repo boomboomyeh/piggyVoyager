@@ -12,13 +12,13 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/37-back-to-top`（Issue #37 回到顶部按钮）
+- 当前开发分支：`feat/8-upload-progress`（Issue #8 阶段 1 上传进度与阶段反馈）
 - 最近发布：`main` 已发布至 `9f67bce`；PR #23 将 M8–M22 发布生产（2026-12-20），PR #25/#26 与 PR #27/#28 修复容器环境变量同步并支持 Secret 变更后自动重启容器
 - 线上修复（2026-12-20）：生产 `GOOGLE_MAPS_API_KEY` 更新为 GCP 有效 Key，地图恢复正常；Worker 每次请求通过 DO RPC 同步 `envVars` 与指纹，Secret 变更后下一次请求自动重启容器并加载新环境
 - 生产历史数据导入（2026-12-21）：`E:\Photo` 下 1207 张 CR2 已全部串行导入并完成转换，地点全部回填；详见「生产数据导入记录」
 - 方案设计（2026-12-21）：完成 M23「照片浏览体验与性能优化」设计，合并原 Issue #32/#35/#39 到 Issue #39；搜索相关改动单列专题 Issue #41（本阶段仅隐藏搜索入口）；设计见 `docs/design.md` 第 13 节
-- 实施进度（2026-12-21）：M23 全部完成（PR #42 与修复 PR #43 合并 `develop` 并完成测试环境验证，Issue #39 已关闭）；当前进行 M24 Issue #37 回到顶部按钮，代码与本地 Playwright 验证已完成，待提交与测试环境验证
-- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）；拍摄时间字段与前端时间交互（Issue #24）；搜索专题（Issue #41）
+- 实施进度（2026-12-21）：M23 全部完成（PR #42 与修复 PR #43 合并 `develop` 并完成测试环境验证，Issue #39 已关闭）；M24 Issue #37 回到顶部按钮已完成（PR #44 合并 `develop`，测试环境验证通过，Issue #37 已关闭）；当前进行 M11 / Issue #8 阶段 1 上传进度与阶段反馈，代码与本地 Playwright 验证已完成，待提交与测试环境验证
+- 待规划大功能：M11 批量上传优化（Issue #8，阶段 1 进行中）；拍摄时间字段与前端时间交互（Issue #24）；搜索专题（Issue #41）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
 - 生产已验证（2026-12-20/21）：新密码 + TOTP 登录成功；生产地图瓦片正常（Console 无 `InvalidKey`）；1207 张 CR2 上传、转换与地点回填全部成功
 - M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
@@ -46,7 +46,7 @@
 | M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ✅ 已完成 | 2026-12-18 合并 `develop`（`2ec2246`）并在测试环境验证 |
 | M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 经 PR #6 合并 `develop`（`342cc07`）并部署测试环境 |
 | M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 2026-12-18 经 PR #7 合并 `develop`（`90e9d13`）并部署测试环境，端到端验证通过 |
-| M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
+| M11 | 批量上传优化：上传进度、单文件队列、幂等确认、暂存清理、大文件分片续传 | 🔄 进行中（阶段 1 已完成） | GitHub Issue #8，已拆分 6 个阶段；阶段 1 上传进度与阶段反馈本地验证完成，详见「M11」章节与 issue 正文 |
 | M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，PR #10 合并 `develop` 并部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | ✅ 已完成 | 13.1–13.3 已完成，已合并 `develop` 并部署测试环境验证；见「M13」章节 |
 | M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | ✅ 已完成 | PR #15 合并 `develop`（`ca21310`）并部署测试环境验证；iPhone 真机 PWA 确认清单见 `docs/deploy.md` 5.5 |
@@ -58,7 +58,7 @@
 | M20 | 碎碎念、心情与地图搜索联动：字段语义、24 个 SVG 心情单选、搜索自动联想与候选选择 | ✅ 已完成 | 经 PR #20 合并 `develop`（`f3b03a7`）；含 20.1–20.3；见「M20」章节 |
 | M21 | 测试环境反馈修复：搜索候选布局、iOS 收藏心形 SVG、卡片心情展示、焦虑文案 | ✅ 已完成 | PR #21 合并 `develop`（`b3f6a4a`）；心情图标修复 PR #22（`19aa79a`）；随 PR #23 发布生产（2026-12-20）；见「M21」章节 |
 | M23 | 照片浏览体验与性能优化：页签职责拆分、开屏明信片、分页、总览懒加载与 presigned URL 缓存 | ✅ 已完成 | 合并 Issue #32/#35/#39 至 Issue #39；搜索专题见 Issue #41；PR #42/#43 合并 `develop` 并完成测试环境验证；设计见 `docs/design.md` 第 13 节 |
-| M24 | 回到顶部按钮（Issue #37）：滚动阈值显示、平滑/即时滚动、桌宠与移动端选择栏避让 | 🔄 实施中 | 代码与本地 Playwright 验证完成，待提交与测试环境验证 |
+| M24 | 回到顶部按钮（Issue #37）：滚动阈值显示、平滑/即时滚动、桌宠与移动端选择栏避让 | ✅ 已完成 | PR #44 合并 `develop` 并完成测试环境验证，Issue #37 已关闭 |
 
 > PR #23 标题为「发布 M8–M22 到生产环境」；计划表未单列 M22 章节，发布前的心情图标修复记录在 M21 执行情况中。
 
@@ -175,17 +175,26 @@
 
 ---
 
-## M11 批量上传弱网鲁棒性优化（待规划，Issue #8）
+## M11 批量上传优化（进行中，Issue #8）
 
-> 详细分析与验收标准见 GitHub Issue：https://github.com/boomboomyeh/piggyVoyager/issues/8
+> 详细阶段与验收标准见 GitHub Issue：https://github.com/boomboomyeh/piggyVoyager/issues/8
 
-现状问题（M10 直传流程）：前端按 80MB/20 个分批，整批 `Promise.all` 并发 PUT 后整批 confirm；无超时/重试/并发控制，弱网下易整批卡住或失败；PUT 成功但 confirm 丢失会产生 R2 孤儿对象且重试会生成新 key 全部重传；`confirm` 非幂等；单次 presigned PUT 不可断点续传；批次粒度过大、无单文件进度/失败重试；暂存对象无生命周期清理。
+### 阶段清单
 
-建议分阶段（详见 Issue #8）：
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| 阶段 1 | 前端上传进度与阶段反馈（XHR 字节进度、总体/单文件状态） | 🔄 本地完成，待提交与测试环境验证 |
+| 阶段 2 | 后端批量确认与幂等 confirm（批量校验、一次保存索引、重复确认幂等） | ⏳ 待实施 |
+| 阶段 3 | 前端单文件任务队列、并发限制、超时与重试 | ⏳ 待实施 |
+| 阶段 4 | 暂存前缀与孤儿对象治理（CopyObject + R2 Lifecycle） | ⏳ 待实施 |
+| 阶段 5 | 大文件分片续传（R2 Multipart + IndexedDB） | ⏳ 待实施 |
+| 阶段 6 | 服务端转换状态可视化与弱网全链路验收 | ⏳ 待实施 |
 
-- **P0 调度与幂等**：改为单文件任务状态机（presigned → uploading → confirming → done/failed），前端并发 2–3；超时 + 指数退避重试（403 重新 presign）；后端 `confirm` 幂等；失败项保留重试；online/offline 暂停恢复；暂存前缀 + R2 Lifecycle 清理未确认对象
-- **P1 大文件分片续传**：CR2/大 HEIC 使用 R2 S3 Multipart Upload（分片 ≥5MiB），后端 create/part URL/complete/abort，前端 IndexedDB 保存 uploadId 与已成功分片 ETag，断点仅补传缺失分片
-- **P2 体验与测试**：单文件进度/暂停/重试 UI；弱网模拟测试；后端幂等 confirm 与 multipart UT
+**阶段 1 执行情况（2026-12-21）**：
+- `static/index.html` 上传面板新增 `#upload-progress`：阶段/数量摘要、`role="progressbar"` 总体进度条与字节/百分比、单文件状态列表。
+- `static/app.js` 将 R2 PUT 由 `fetch` 改为 `XMLHttpRequest`，通过 `xhr.upload.onprogress` 更新单文件与总体字节进度；保留既有 20 个 / 80MB 批次流程；单文件状态覆盖等待、上传中 x%、已上传等待保存、保存中、已完成、失败；预签名错误、上传失败、确认失败与中断均落到对应文件并保留错误信息；关闭/重新选择文件/退出登录时清理进度状态与 rAF。
+- `static/style.css` 增加上传进度条、摘要与文件状态列表样式，适配移动端。
+- 验证：`node --check static/app.js`、`npx tsc --noEmit`、`git diff --check` 通过；Playwright mock（XHR PUT 慢速响应）验证两个文件上传期间总体进度从 0%→30%→62%→99%→100%、单文件状态由上传中到已上传等待保存再到保存中、完成后进度区域隐藏；失败文件保持面板显示 `上传失败 (500)` 状态与错误文本；关闭重开面板后进度状态已清理。
 
 ---
 

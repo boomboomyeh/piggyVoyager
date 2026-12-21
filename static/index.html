@@ -158,6 +158,20 @@
         </div>
       </div>
       <p class="hint upload-gps-hint">带 GPS 的照片会自动记录地点，上传后也可以修改。</p>
+      <section id="upload-progress" class="upload-progress hidden" aria-label="上传进度">
+        <div class="upload-progress-summary">
+          <span id="upload-progress-stage">准备上传</span>
+          <span id="upload-progress-count">已完成 0 / 0 张</span>
+        </div>
+        <div id="upload-progress-track" class="upload-progress-track" role="progressbar" aria-label="上传进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0%">
+          <div id="upload-progress-bar" class="upload-progress-bar"></div>
+        </div>
+        <div class="upload-progress-meta">
+          <span id="upload-progress-bytes">0 B / 0 B</span>
+          <span id="upload-progress-percent">0%</span>
+        </div>
+        <ul id="upload-file-list" class="upload-file-list" aria-label="文件上传状态"></ul>
+      </section>
       <p id="upload-error" class="error hidden"></p>
       <p id="upload-status" class="hint hidden" role="status" aria-live="polite"></p>
       <div class="upload-actions">
