@@ -81,9 +81,34 @@ class PhotoUpdateRequest(BaseModel):
     favorite: bool | None = None
 
 
+class BatchPhotoUpdateRequest(PhotoUpdateRequest):
+    ids: list[UUID] = Field(min_length=1)
+
+
 class BatchFavoriteRequest(BaseModel):
     ids: list[UUID] = Field(min_length=1)
     favorite: bool
+
+
+@router.patch("/batch")
+async def update_photos_batch(
+    body: BatchPhotoUpdateRequest,
+    photos: Annotated[PhotoService, Depends(get_photo_service)],
+) -> dict:
+    update_fields = body.model_fields_set - {"ids"}
+    if not update_fields:
+        raise HTTPException(status_code=422, detail="请至少提供一个要修改的字段")
+    update = _build_photo_update(body)
+    try:
+        updated, missing = await photos.update_photos(body.ids, update)
+    except InvalidLocationUpdateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "data": {
+            "updated": [str(photo.id) for photo in updated],
+            "missing": [str(photo_id) for photo_id in missing],
+        }
+    }
 
 
 @router.patch("/batch-favorite")
@@ -139,16 +164,7 @@ async def update_photo(
     body: PhotoUpdateRequest,
     photos: Annotated[PhotoService, Depends(get_photo_service)],
 ) -> dict:
-    fields = body.model_fields_set
-    update = PhotoUpdate(
-        caption=(body.caption or "") if "caption" in fields else None,
-        tags=(body.tags or []) if "tags" in fields else None,
-        favorite=body.favorite if "favorite" in fields else None,
-        location_set=bool({"location", "geo", "source"} & fields),
-        location=body.location,
-        geo=body.geo,
-        source=body.source,
-    )
+    update = _build_photo_update(body)
     try:
         updated = await photos.update_photo(photo_id, update)
     except InvalidLocationUpdateError as exc:
@@ -402,6 +418,19 @@ async def delete_photos_batch(
             "missing": [str(photo_id) for photo_id in missing],
         }
     }
+
+
+def _build_photo_update(body: PhotoUpdateRequest) -> PhotoUpdate:
+    fields = body.model_fields_set
+    return PhotoUpdate(
+        caption=(body.caption or "") if "caption" in fields else None,
+        tags=(body.tags or []) if "tags" in fields else None,
+        favorite=body.favorite if "favorite" in fields else None,
+        location_set=bool({"location", "geo", "source"} & fields),
+        location=body.location,
+        geo=body.geo,
+        source=body.source,
+    )
 
 
 def _split_tags(tags: str | None) -> list[str]:

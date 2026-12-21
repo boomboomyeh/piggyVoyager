@@ -2553,7 +2553,7 @@ async function setSelectedFavorite(favorite) {
     applyPhotoUpdateLocally({ ...photo, favorite });
   }
   try {
-    await api("/api/photos/batch-favorite", {
+    await api("/api/photos/batch", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids, favorite }),
@@ -2655,7 +2655,7 @@ function updateSelectionBar() {
   const allFavorite =
     selectedPhotos.length > 0 && selectedPhotos.every((photo) => Boolean(photo.favorite));
   $("selected-count").textContent = `已选 ${count} 张`;
-  $("edit-location-selected").textContent = count > 1 ? "批量改地点" : "编辑信息";
+  $("edit-location-selected").textContent = count > 1 ? "批量编辑" : "编辑信息";
   $("favorite-selected").textContent = allFavorite ? "取消收藏" : "收藏所选";
   $("edit-location-selected").disabled = count === 0;
   $("favorite-selected").disabled = count === 0;
@@ -3134,6 +3134,54 @@ function scheduleLocationSearch() {
   }, LOCATION_SEARCH_DEBOUNCE_MS);
 }
 
+function getBatchFieldMode(field) {
+  const checked = document.querySelector(`input[name="batch-${field}-mode"]:checked`);
+  return checked ? checked.value : "unchanged";
+}
+
+function setBatchFieldMode(field, mode) {
+  document.querySelectorAll(`input[name="batch-${field}-mode"]`).forEach((input) => {
+    input.checked = input.value === mode;
+  });
+}
+
+function updateLocationEditorBatchState() {
+  const multi = locationEditor.ids.length > 1;
+  if (!multi) {
+    $("photo-edit-caption").disabled = false;
+    editMoodPicker?.setDisabled(false);
+    $("location-field-block")?.classList.remove("batch-disabled");
+    for (const id of [
+      "location-search-input",
+      "location-search-btn",
+      "location-edit-text",
+      "location-edit-lat",
+      "location-edit-lng",
+      "location-clear-btn",
+    ]) {
+      $(id).disabled = false;
+    }
+    return;
+  }
+  const captionMode = getBatchFieldMode("caption");
+  const moodMode = getBatchFieldMode("mood");
+  const locationMode = getBatchFieldMode("location");
+  $("photo-edit-caption").disabled = captionMode !== "set";
+  editMoodPicker?.setDisabled(moodMode !== "set");
+  const locationEnabled = locationMode === "set";
+  $("location-field-block")?.classList.toggle("batch-disabled", !locationEnabled);
+  for (const id of [
+    "location-search-input",
+    "location-search-btn",
+    "location-edit-text",
+    "location-edit-lat",
+    "location-edit-lng",
+    "location-clear-btn",
+  ]) {
+    $(id).disabled = !locationEnabled;
+  }
+}
+
 function openLocationEditor(photos) {
   if (!photos.length) return;
   const first = photos[0];
@@ -3152,7 +3200,13 @@ function openLocationEditor(photos) {
   locationEditor.reverseToken += 1;
 
   const single = photos.length === 1;
-  $("photo-edit-fields").classList.toggle("hidden", !single);
+  $("photo-edit-fields").classList.remove("hidden");
+  for (const modeId of ["batch-caption-mode", "batch-mood-mode", "batch-location-mode"]) {
+    $(modeId).classList.toggle("hidden", single);
+  }
+  setBatchFieldMode("caption", "unchanged");
+  setBatchFieldMode("mood", "unchanged");
+  setBatchFieldMode("location", "unchanged");
   $("photo-edit-caption").value = single ? first.caption || "" : "";
   if (single) editMoodPicker?.setFromTags(first.tags || []);
   else editMoodPicker?.clear();
@@ -3163,13 +3217,13 @@ function openLocationEditor(photos) {
   hideSearchResults();
   $("location-modal-title").textContent = single
     ? "编辑信息"
-    : `批量改地点（${photos.length} 张）`;
-  const mismatch = photos.length > 1 && (!allSameLocation || !allSameGeo);
-  $("location-modal-hint").textContent = mismatch
-    ? "所选照片的地点不完全一致，保存后将统一覆盖。"
-    : "";
+    : `批量编辑（${photos.length} 张）`;
+  $("location-modal-hint").textContent = single
+    ? ""
+    : "默认不修改字段；选择“设置”或“清空”后才会覆盖所选照片。";
   $("location-modal-error").textContent = "";
   $("location-save-btn").disabled = false;
+  updateLocationEditorBatchState();
   $("location-modal").classList.remove("hidden");
   document.body.classList.add("modal-open");
 
@@ -3348,7 +3402,7 @@ function createMoodPicker(containerId) {
   };
 }
 
-async function saveLocationEditor() {
+function readLocationEditorPayload(requireValue = false) {
   $("location-modal-error").textContent = "";
   const locationText = $("location-edit-text").value.trim();
   const latText = $("location-edit-lat").value.trim();
@@ -3358,7 +3412,7 @@ async function saveLocationEditor() {
   if (latText || lngText) {
     if (!latText || !lngText) {
       $("location-modal-error").textContent = "请同时填写纬度和经度";
-      return;
+      return null;
     }
     const latitude = Number(latText);
     const longitude = Number(lngText);
@@ -3371,47 +3425,56 @@ async function saveLocationEditor() {
       longitude <= 180;
     if (!valid) {
       $("location-modal-error").textContent = "经纬度超出范围";
-      return;
+      return null;
     }
     geo = { latitude, longitude };
   }
 
   const hasLocation = locationText.length > 0;
+  if (requireValue && !hasLocation && !geo) {
+    $("location-modal-error").textContent = "请填写地点或经纬度，或选择“清空”";
+    return null;
+  }
   const source = hasLocation || geo ? (locationEditor.source === "map" ? "map" : "manual") : null;
-  const payload = {
+  return {
     location: hasLocation ? locationText : null,
     geo,
     source,
   };
+}
+
+function rollbackPhotos(previousPhotos) {
+  for (const photo of previousPhotos) applyPhotoUpdateLocally(photo);
+}
+
+async function saveLocationEditor() {
+  $("location-modal-error").textContent = "";
   const ids = [...locationEditor.ids];
   const single = ids.length === 1;
   const previousPhotos = ids
     .map((id) => getCurrentPhoto(id))
     .filter((photo) => photo !== null);
-  const caption = single ? $("photo-edit-caption").value.trim() : null;
-  const moodChanged = single && Boolean(editMoodPicker?.hasChanged());
-  const mood = single && editMoodPicker ? editMoodPicker.getValue() : null;
-  const tags = moodChanged ? (mood ? [mood] : []) : null;
-  const optimisticUpdates = previousPhotos.map((photo) => ({
-    ...photo,
-    location: hasLocation ? locationText : null,
-    geo,
-    location_source: source,
-    ...(single
-      ? {
-          caption,
-          ...(moodChanged ? { tags: tags || [] } : {}),
-        }
-      : {}),
-  }));
-  for (const updated of optimisticUpdates) {
-    applyPhotoUpdateLocally(updated);
-  }
-  closeLightbox();
-  closeLocationModal();
-  setAppError("");
-  try {
-    if (single) {
+
+  if (single) {
+    const payload = readLocationEditorPayload(false);
+    if (!payload) return;
+    const caption = $("photo-edit-caption").value.trim();
+    const moodChanged = Boolean(editMoodPicker?.hasChanged());
+    const mood = editMoodPicker ? editMoodPicker.getValue() : null;
+    const tags = moodChanged ? (mood ? [mood] : []) : null;
+    const optimisticUpdates = previousPhotos.map((photo) => ({
+      ...photo,
+      location: payload.location,
+      geo: payload.geo,
+      location_source: payload.source,
+      caption,
+      ...(moodChanged ? { tags: tags || [] } : {}),
+    }));
+    for (const updated of optimisticUpdates) applyPhotoUpdateLocally(updated);
+    closeLightbox();
+    closeLocationModal();
+    setAppError("");
+    try {
       const body = { ...payload, caption };
       if (moodChanged) body.tags = tags || [];
       const updated = await api(`/api/photos/${ids[0]}`, {
@@ -3420,17 +3483,86 @@ async function saveLocationEditor() {
         body: JSON.stringify(body),
       });
       applyPhotoUpdateLocally(updated);
-    } else {
-      await api("/api/photos/batch-location", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids, ...payload }),
-      });
+      schedulePlacesRefresh();
+      showToast("信息已更新");
+    } catch (err) {
+      rollbackPhotos(previousPhotos);
+      showToast(err.message, "error");
+    }
+    return;
+  }
+
+  const captionMode = getBatchFieldMode("caption");
+  const moodMode = getBatchFieldMode("mood");
+  const locationMode = getBatchFieldMode("location");
+  const request = {};
+  const optimistic = {};
+
+  if (captionMode === "clear") {
+    request.caption = "";
+    optimistic.caption = "";
+  } else if (captionMode === "set") {
+    const caption = $("photo-edit-caption").value.trim();
+    request.caption = caption;
+    optimistic.caption = caption;
+  }
+
+  if (moodMode === "clear") {
+    request.tags = [];
+    optimistic.tags = [];
+  } else if (moodMode === "set") {
+    const mood = editMoodPicker ? editMoodPicker.getValue() : null;
+    const tags = mood ? [mood] : [];
+    request.tags = tags;
+    optimistic.tags = tags;
+  }
+
+  if (locationMode === "clear") {
+    request.location = null;
+    request.geo = null;
+    request.source = null;
+    optimistic.location = null;
+    optimistic.geo = null;
+    optimistic.location_source = null;
+  } else if (locationMode === "set") {
+    const payload = readLocationEditorPayload(true);
+    if (!payload) return;
+    Object.assign(request, payload);
+    optimistic.location = payload.location;
+    optimistic.geo = payload.geo;
+    optimistic.location_source = payload.source;
+  }
+
+  if (!Object.keys(request).length) {
+    $("location-modal-error").textContent = "请至少选择一个要修改的字段";
+    return;
+  }
+
+  for (const photo of previousPhotos) {
+    applyPhotoUpdateLocally({ ...photo, ...optimistic });
+  }
+  closeLightbox();
+  closeLocationModal();
+  setAppError("");
+  try {
+    const data = await api("/api/photos/batch", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids, ...request }),
+    });
+    const updatedIds = Array.isArray(data?.updated) ? data.updated : [];
+    const missingIds = Array.isArray(data?.missing) ? data.missing : [];
+    if (missingIds.length) {
+      for (const id of missingIds) selectedIds.delete(id);
+      updateSelectionBar();
     }
     schedulePlacesRefresh();
-    showToast(single ? "信息已更新" : "地点已更新");
+    const message = missingIds.length
+      ? `已更新 ${updatedIds.length} 张照片，${missingIds.length} 张不存在`
+      : `已更新 ${updatedIds.length} 张照片`;
+    showToast(message, missingIds.length ? "error" : "success");
   } catch (err) {
-    for (const photo of previousPhotos) applyPhotoUpdateLocally(photo);
+    rollbackPhotos(previousPhotos);
     showToast(err.message, "error");
   }
 }
@@ -3917,6 +4049,11 @@ $("lightbox-next").addEventListener("click", (event) => {
 $("lightbox-edit-info").addEventListener("click", () => {
   if (lightboxPhoto) openLocationEditor([lightboxPhoto]);
 });
+for (const modeName of ["batch-caption-mode", "batch-mood-mode", "batch-location-mode"]) {
+  document.querySelectorAll(`input[name="${modeName}"]`).forEach((input) => {
+    input.addEventListener("change", updateLocationEditorBatchState);
+  });
+}
 $("lightbox-favorite").addEventListener("click", () => {
   if (lightboxPhoto) setPhotoFavorite(lightboxPhoto.id, !lightboxPhoto.favorite);
 });

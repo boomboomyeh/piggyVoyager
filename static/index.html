@@ -287,34 +287,61 @@
       <div class="modal-body">
         <p id="location-modal-hint" class="hint"></p>
         <div id="photo-edit-fields" class="edit-meta-fields">
-          <label>碎碎念
+          <div class="edit-field">
+            <div class="edit-field-head">
+              <span class="field-label">碎碎念</span>
+              <div id="batch-caption-mode" class="batch-field-modes hidden" role="radiogroup" aria-label="碎碎念修改方式">
+                <label><input type="radio" name="batch-caption-mode" value="unchanged" checked><span>不修改</span></label>
+                <label><input type="radio" name="batch-caption-mode" value="clear"><span>清空</span></label>
+                <label><input type="radio" name="batch-caption-mode" value="set"><span>设置</span></label>
+              </div>
+            </div>
             <textarea id="photo-edit-caption" rows="2" maxlength="500" placeholder="写下此刻的碎碎念…"></textarea>
-          </label>
+          </div>
           <div class="mood-field">
-            <span class="field-label">心情</span>
+            <div class="edit-field-head">
+              <span class="field-label">心情</span>
+              <div id="batch-mood-mode" class="batch-field-modes hidden" role="radiogroup" aria-label="心情修改方式">
+                <label><input type="radio" name="batch-mood-mode" value="unchanged" checked><span>不修改</span></label>
+                <label><input type="radio" name="batch-mood-mode" value="clear"><span>清空</span></label>
+                <label><input type="radio" name="batch-mood-mode" value="set"><span>设置</span></label>
+              </div>
+            </div>
             <div id="edit-mood-picker" class="mood-picker"></div>
           </div>
         </div>
-        <div class="location-search-row">
-          <input id="location-search-input" type="text" placeholder="搜索地址，例如：东京塔">
-          <button id="location-search-btn">搜索</button>
-        </div>
-        <div id="location-search-results" class="search-results hidden"></div>
-        <div id="location-map-wrap" class="map-wrap">
-          <div id="location-map"></div>
-          <p id="location-map-status" class="map-status">地图加载中...</p>
-        </div>
-        <div class="location-fields">
-          <label>地点文本
-            <input id="location-edit-text" type="text" maxlength="200" placeholder="如：东京·浅草寺">
-          </label>
-          <div class="coord-row">
-            <label>纬度
-              <input id="location-edit-lat" type="number" step="any" min="-90" max="90" placeholder="35.6762">
-            </label>
-            <label>经度
-              <input id="location-edit-lng" type="number" step="any" min="-180" max="180" placeholder="139.6503">
-            </label>
+        <div id="location-field-block" class="edit-field location-field-block">
+          <div class="edit-field-head">
+            <span class="field-label">地点</span>
+            <div id="batch-location-mode" class="batch-field-modes hidden" role="radiogroup" aria-label="地点修改方式">
+              <label><input type="radio" name="batch-location-mode" value="unchanged" checked><span>不修改</span></label>
+              <label><input type="radio" name="batch-location-mode" value="clear"><span>清空</span></label>
+              <label><input type="radio" name="batch-location-mode" value="set"><span>设置</span></label>
+            </div>
+          </div>
+          <div id="location-editor-controls" class="location-editor-controls">
+            <div class="location-search-row">
+              <input id="location-search-input" type="text" placeholder="搜索地址，例如：东京塔">
+              <button id="location-search-btn">搜索</button>
+            </div>
+            <div id="location-search-results" class="search-results hidden"></div>
+            <div id="location-map-wrap" class="map-wrap">
+              <div id="location-map"></div>
+              <p id="location-map-status" class="map-status">地图加载中...</p>
+            </div>
+            <div class="location-fields">
+              <label>地点文本
+                <input id="location-edit-text" type="text" maxlength="200" placeholder="如：东京·浅草寺">
+              </label>
+              <div class="coord-row">
+                <label>纬度
+                  <input id="location-edit-lat" type="number" step="any" min="-90" max="90" placeholder="35.6762">
+                </label>
+                <label>经度
+                  <input id="location-edit-lng" type="number" step="any" min="-180" max="180" placeholder="139.6503">
+                </label>
+              </div>
+            </div>
           </div>
         </div>
         <p id="location-modal-error" class="error"></p>
