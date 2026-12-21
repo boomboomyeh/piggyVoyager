@@ -27,9 +27,11 @@
   --sky-soft: #e4f5fc;
   --grass: #8bc867;
   --grass-soft: #e9f5df;
+  --grass-hover: #dcefd0;
   --grass-deep: #4e8a5f;
   --butter: #f4d35e;
   --butter-soft: #fff5d4;
+  --butter-ink: #6b5212;
   --blush: #f9d4dc;
   --blush-soft: #fde8ec;
   --coral: #ffb4a2;
@@ -42,6 +44,8 @@
   --line: #d8e9e3;
   --teal: #4e8a5f;
   --danger: #ad574e;
+  --danger-ink: #8f3e36;
+  --danger-border: #e5b8be;
   --shadow-soft: 0 10px 28px rgba(70, 53, 44, 0.08);
   --radius-card: 20px;
   --radius-control: 12px;
@@ -1897,48 +1901,68 @@ header button,
 .toolbar button {
   min-height: 44px;
   padding: 8px 14px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--berry);
-  color: var(--primary-ink);
+  background: var(--surface);
+  color: var(--ink);
   font-weight: 500;
 }
 
 .toolbar button:hover {
-  background: var(--berry-deep);
-}
-
-#edit-location-selected {
-  border: 1px solid var(--line);
-  background: var(--surface-muted);
-  color: var(--ink);
-}
-
-#edit-location-selected:hover {
   background: var(--paper-deep);
 }
 
+#edit-location-selected {
+  border-color: var(--primary-border);
+  background: var(--berry);
+  color: var(--primary-ink);
+}
+
+#edit-location-selected:hover {
+  background: var(--berry-deep);
+}
+
 #favorite-selected {
-  border: 1px solid var(--line);
+  border-color: var(--butter);
+  background: var(--butter-soft);
+  color: var(--butter-ink);
+}
+
+#favorite-selected:hover {
+  background: var(--butter);
+}
+
+#hide-selected {
+  border-color: var(--grass);
+  background: var(--grass-soft);
+  color: var(--ink);
+}
+
+#hide-selected:hover {
+  border-color: var(--grass-deep);
+  background: var(--grass-hover);
+}
+
+#delete-selected {
+  border-color: var(--danger-border);
+  background: var(--blush-soft);
+  color: var(--danger-ink);
+}
+
+#delete-selected:hover {
+  border-color: var(--danger-ink);
+  background: var(--blush);
+}
+
+#download-selected {
+  border-color: var(--line);
   background: var(--surface);
   color: var(--ink);
 }
 
-#favorite-selected:hover {
-  border-color: var(--favorite-border);
-  background: var(--favorite-hover);
-  color: var(--favorite-ink);
-}
-
-#delete-selected {
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--danger);
-}
-
-#delete-selected:hover {
-  border-color: var(--danger);
-  background: #fff;
+#download-selected:hover {
+  border-color: var(--primary-border);
+  background: var(--paper-deep);
 }
 
 .toolbar label {
