@@ -467,6 +467,42 @@ def test_batch_patch_photo_metadata(client: TestClient) -> None:
     assert all(photo["favorite"] is False for photo in client.get("/api/photos").json()["data"])
 
 
+def test_hidden_photo_filters_and_batch_toggle(client: TestClient) -> None:
+    _login(client)
+    ids = []
+    for i in range(2):
+        upload = client.post(
+            "/api/photos",
+            files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
+            data={"location": "Tokyo"},
+        )
+        ids.append(upload.json()["data"]["id"])
+
+    hidden = client.patch("/api/photos/batch", json={"ids": [ids[0]], "hidden": True})
+    assert hidden.status_code == 200
+    assert hidden.json()["data"]["updated"] == [ids[0]]
+
+    visible_list = client.get("/api/photos")
+    assert visible_list.headers["x-total-count"] == "1"
+    assert [photo["id"] for photo in visible_list.json()["data"]] == [ids[1]]
+
+    hidden_list = client.get("/api/photos", params={"hidden": "true"})
+    assert hidden_list.headers["x-total-count"] == "1"
+    assert [photo["id"] for photo in hidden_list.json()["data"]] == [ids[0]]
+
+    places = client.get("/api/places").json()["data"]["places"]
+    assert places[0]["photo_count"] == 1
+
+    direct = client.get(f"/api/photos/{ids[0]}")
+    assert direct.status_code == 200
+    assert direct.json()["data"]["hidden"] is True
+
+    restored = client.patch(f"/api/photos/{ids[0]}", json={"hidden": False})
+    assert restored.status_code == 200
+    assert restored.json()["data"]["hidden"] is False
+    assert client.get("/api/photos").headers["x-total-count"] == "2"
+
+
 def test_batch_patch_photo_metadata_validation(client: TestClient) -> None:
     _login(client)
     upload = client.post(

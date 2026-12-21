@@ -231,6 +231,22 @@ def test_update_photos_updates_batch_atomically_once() -> None:
     assert len(client.puts) == 1
 
 
+def test_update_photos_toggles_hidden_atomically() -> None:
+    service, _ = _service()
+    first = asyncio.run(service.upload(make_image_bytes(), "a.jpg"))
+    second = asyncio.run(service.upload(make_image_bytes(), "b.jpg"))
+    updated, missing = asyncio.run(
+        service.update_photos([first.id, second.id], PhotoUpdate(hidden=True))
+    )
+    assert [photo.id for photo in updated] == [first.id, second.id]
+    assert missing == []
+    assert service.get(first.id).hidden is True
+    assert service.get(second.id).hidden is True
+    updated, _ = asyncio.run(service.update_photos([first.id], PhotoUpdate(hidden=False)))
+    assert updated[0].hidden is False
+    assert service.get(second.id).hidden is True
+
+
 def test_update_favorites_updates_multiple_photos() -> None:
     service, _ = _service()
     first = asyncio.run(service.upload(make_image_bytes(), "a.jpg"))

@@ -12,12 +12,12 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/36-batch-metadata`（Issue #36 统一批量编辑）
+- 当前开发分支：`feat/36-batch-metadata`（M25 / Issue #36 统一批量编辑已提交 `646f7be`；M26 / Issue #38 隐藏照片同分支开发中）
 - 最近发布：`main` 已发布至 `9f67bce`；PR #23 将 M8–M22 发布生产（2026-12-20），PR #25/#26 与 PR #27/#28 修复容器环境变量同步并支持 Secret 变更后自动重启容器
 - 线上修复（2026-12-20）：生产 `GOOGLE_MAPS_API_KEY` 更新为 GCP 有效 Key，地图恢复正常；Worker 每次请求通过 DO RPC 同步 `envVars` 与指纹，Secret 变更后下一次请求自动重启容器并加载新环境
 - 生产历史数据导入（2026-12-21）：`E:\Photo` 下 1207 张 CR2 已全部串行导入并完成转换，地点全部回填；详见「生产数据导入记录」
 - 方案设计（2026-12-21）：完成 M23「照片浏览体验与性能优化」设计，合并原 Issue #32/#35/#39 到 Issue #39；搜索相关改动单列专题 Issue #41（本阶段仅隐藏搜索入口）；设计见 `docs/design.md` 第 13 节
-- 实施进度（2026-12-21）：M23 全部完成（PR #42 与修复 PR #43 合并 `develop` 并完成测试环境验证，Issue #39 已关闭）；M24 Issue #37 回到顶部按钮已完成（PR #44 合并 `develop`，测试环境验证通过，Issue #37 已关闭）；M11 / Issue #8 阶段 1 上传进度已完成（PR #45 合并 `develop`，测试环境验证通过）；当前进行 M25 / Issue #36 统一批量编辑与批量上传元数据，代码与本地验证已完成，待提交与测试环境验证
+- 实施进度（2026-12-21）：M23 全部完成（PR #42 与修复 PR #43 合并 `develop` 并完成测试环境验证，Issue #39 已关闭）；M24 Issue #37 回到顶部按钮已完成（PR #44 合并 `develop`，测试环境验证通过，Issue #37 已关闭）；M11 / Issue #8 阶段 1 上传进度已完成（PR #45 合并 `develop`，测试环境验证通过）；M25 / Issue #36 统一批量编辑已提交；M26 / Issue #38 隐藏照片代码与本地 Playwright 验证完成，与 #36 一起提交 PR 到 `develop`
 - 待规划大功能：M11 批量上传优化后续阶段（Issue #8，阶段 1 已完成）；M25 / #36 统一批量编辑；拍摄时间字段与前端时间交互（Issue #24）；搜索专题（Issue #41）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
 - 生产已验证（2026-12-20/21）：新密码 + TOTP 登录成功；生产地图瓦片正常（Console 无 `InvalidKey`）；1207 张 CR2 上传、转换与地点回填全部成功
@@ -59,7 +59,8 @@
 | M21 | 测试环境反馈修复：搜索候选布局、iOS 收藏心形 SVG、卡片心情展示、焦虑文案 | ✅ 已完成 | PR #21 合并 `develop`（`b3f6a4a`）；心情图标修复 PR #22（`19aa79a`）；随 PR #23 发布生产（2026-12-20）；见「M21」章节 |
 | M23 | 照片浏览体验与性能优化：页签职责拆分、开屏明信片、分页、总览懒加载与 presigned URL 缓存 | ✅ 已完成 | 合并 Issue #32/#35/#39 至 Issue #39；搜索专题见 Issue #41；PR #42/#43 合并 `develop` 并完成测试环境验证；设计见 `docs/design.md` 第 13 节 |
 | M24 | 回到顶部按钮（Issue #37）：滚动阈值显示、平滑/即时滚动、桌宠与移动端选择栏避让 | ✅ 已完成 | PR #44 合并 `develop` 并完成测试环境验证，Issue #37 已关闭 |
-| M25 | 统一批量编辑与批量上传元数据（Issue #36） | 🔄 实施中 | 统一批量更新接口与多选三态编辑弹窗；设计见 `docs/design.md`，执行记录见「M25」章节；待提交与测试环境验证 |
+| M25 | 统一批量编辑与批量上传元数据（Issue #36） | 🔄 实施中 | 统一批量更新接口与多选三态编辑弹窗；本地验证完成（commit `646f7be`），待与 #38 一起提交 PR 验证 |
+| M26 | 隐藏照片与隐藏照片入口（Issue #38） | 🔄 实施中 | `Photo.hidden`、默认过滤、单张/批量隐藏恢复与隐藏照片视图；本地验证完成，待与 #36 一起提交 PR 验证 |
 
 > PR #23 标题为「发布 M8–M22 到生产环境」；计划表未单列 M22 章节，发布前的心情图标修复记录在 M21 执行情况中。
 
@@ -481,6 +482,25 @@
 - 后端：`PhotoService.update_photos()` 统一复用 `_update_photos()` 锁内原子保存、失败回滚；`PhotoUpdate` 支持 caption/tags/favorite/location 组；路由新增 `PATCH /api/photos/batch` 并放在 `/{photo_id}` 之前，旧接口改为委托统一方法；新增批量设置/清空/校验/索引保存一次/失败回滚单测。
 - 前端：`#location-modal` 多选模式显示碎碎念/心情/地点三态单选，默认不修改；字段控件按模式开关；单张模式保持原行为；多选保存只发送启用字段，调用 `PATCH /api/photos/batch`，乐观更新失败回滚；批量收藏改用统一接口；上传面板碎碎念/心情保留且不增加地点。
 - 验证：`ruff`、`ruff format --check`、`mypy app main.py`、`pytest -q`（195 passed）、`node --check static/app.js`、`npx tsc --noEmit` 通过；Playwright mock 验证默认不修改阻止空提交、只改碎碎念只发送 caption、清空心情发送 tags=[]、清空地点发送三字段 null、失败回滚与错误 toast、批量收藏走统一接口、单张编辑不受影响。
+
+---
+
+## M26 隐藏照片与隐藏照片入口（实施中，Issue #38）
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 26.1 | 后端 `Photo.hidden`、默认过滤、地点统计/封面排除隐藏、单张与批量隐藏/取消隐藏 | 🔄 本地完成，待验证 | `Photo.hidden`、`SearchQuery.hidden`、`/api/places`、`PATCH /api/photos/{id}` 与 `/batch`、单测完成 |
+| 26.2 | 前端隐藏照片视图、单张/批量隐藏与取消隐藏、恢复后刷新列表/地点/总览 | 🔄 本地完成，待验证 | 足迹卡片入口、卡片与灯箱单张按钮、选择栏批量按钮、Playwright 验证完成 |
+
+**决策记录**：
+- 默认 `/api/photos` 与 `/api/places` 排除隐藏照片；`/api/photos?hidden=true` 只返回隐藏照片；`GET /api/photos/{id}` 仍可访问隐藏照片，删除/收藏/批量操作不受影响。
+- 隐藏不删除原图与元数据；旧 `index.json` 缺少 `hidden` 字段自动按 `false` 处理，无需迁移。
+- 隐藏照片视图复用当前全部回忆/地点选择与分页，通过足迹卡片标题区「隐藏照片 / 返回正常照片」切换；卡片与灯箱提供单张切换，多选工具栏提供批量切换。
+
+**执行情况（2026-12-21）**：
+- 后端：`Photo.hidden` 默认 `False`；`SearchQuery.hidden=False` 默认过滤隐藏，`hidden=true` 只查隐藏；`Album.place_summaries()` 排除隐藏；`PhotoUpdateRequest`、`PhotoUpdate`、`_build_photo_changes` 与批量路由支持 `hidden`；保留直接按 id 访问；新增隐藏过滤、地点统计、单张/批量切换与旧索引兼容测试；`pytest`（198 passed）。
+- 前端：`hiddenViewActive` 状态与 `activePhotoKey` 缓存 key 纳入；`#hidden-photos-toggle` 切换隐藏视图并加载 `hidden=true`；卡片虚线边框与「隐藏/显示」按钮、灯箱「隐藏/取消隐藏」按钮、多选工具栏「隐藏所选/取消隐藏」；隐藏后刷新当前页与地点汇总；同步调整移动端选择栏高度与回到顶部避让。
+- 验证：`ruff`、`ruff format --check`、`mypy app main.py`、`pytest -q`（198 passed）、`node --check static/app.js`、`npx tsc --noEmit`、`git diff --check` 通过；Playwright mock 验证单张隐藏后列表与地点统计减少、隐藏视图显示隐藏卡片、单张恢复、批量隐藏 2 张、隐藏视图批量取消隐藏、灯箱隐藏关闭灯箱、恢复正常视图列表正确；390px 移动端无横向溢出。
 
 ---
 

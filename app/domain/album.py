@@ -44,6 +44,7 @@ class Album:
             results = [p for p in results if p.source_format == query.source_format]
         if query.favorite is not None:
             results = [p for p in results if p.favorite == query.favorite]
+        results = [p for p in results if p.hidden == query.hidden]
         if query.start is not None or query.end is not None:
             results = [p for p in results if _in_time_range(p, query)]
         return results
@@ -52,6 +53,8 @@ class Album:
         """Group photos by normalized location and order recent places first."""
         groups: dict[str | None, list[Photo]] = {}
         for photo in self._photos.values():
+            if photo.hidden:
+                continue
             key = _normalized_location(photo.location)
             groups.setdefault(key, []).append(photo)
         summaries = [_build_place_summary(location, photos) for location, photos in groups.items()]
