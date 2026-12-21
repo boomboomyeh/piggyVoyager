@@ -171,6 +171,8 @@ let lightboxTouchStart = null;
 let downloadBusy = false;
 let downloadModalReturnFocus = null;
 let uploadBusy = false;
+let uploadProgressState = null;
+let uploadProgressFrame = null;
 let toastTimer = null;
 let mapsConfigPromise = null;
 let mapsLoadPromise = null;
@@ -3470,8 +3472,149 @@ function validateSelectedFiles(files) {
   return { valid, errors };
 }
 
+function initUploadProgress(files) {
+  const entries = files.map((file) => ({
+    file,
+    name: file.name,
+    size: file.size,
+    loadedBytes: 0,
+    state: "queued",
+    message: "等待上传",
+    finished: false,
+    element: null,
+    statusElement: null,
+  }));
+  uploadProgressState = {
+    entries,
+    byFile: new Map(files.map((file, index) => [file, entries[index]])),
+    totalFiles: files.length,
+    totalBytes: files.reduce((sum, file) => sum + file.size, 0),
+    stage: "准备上传",
+  };
+  $("upload-progress").classList.remove("hidden");
+  const list = $("upload-file-list");
+  list.innerHTML = "";
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    item.className = "upload-file-item";
+    item.dataset.state = entry.state;
+    const name = document.createElement("span");
+    name.className = "upload-file-name";
+    name.textContent = entry.name;
+    name.title = entry.name;
+    const status = document.createElement("span");
+    status.className = "upload-file-status";
+    status.textContent = entry.message;
+    item.append(name, status);
+    entry.element = item;
+    entry.statusElement = status;
+    list.appendChild(item);
+  }
+  renderUploadProgress();
+}
+
+function resetUploadProgress() {
+  if (uploadProgressFrame !== null) {
+    cancelAnimationFrame(uploadProgressFrame);
+    uploadProgressFrame = null;
+  }
+  uploadProgressState = null;
+  const progress = $("upload-progress");
+  if (progress) progress.classList.add("hidden");
+  const list = $("upload-file-list");
+  if (list) list.innerHTML = "";
+}
+
+function scheduleUploadProgressRender() {
+  if (uploadProgressFrame !== null) return;
+  uploadProgressFrame = requestAnimationFrame(() => {
+    uploadProgressFrame = null;
+    renderUploadProgress();
+  });
+}
+
+function renderUploadProgress() {
+  const state = uploadProgressState;
+  if (!state) return;
+  const uploadedBytes = state.entries.reduce((sum, entry) => sum + entry.loadedBytes, 0);
+  const finishedFiles = state.entries.filter((entry) => entry.finished).length;
+  const percent =
+    state.totalBytes > 0
+      ? Math.min(100, Math.max(0, Math.round((uploadedBytes / state.totalBytes) * 100)))
+      : 0;
+  const bytesText = `${formatFileSize(uploadedBytes)} / ${formatFileSize(state.totalBytes)}`;
+  $("upload-progress-stage").textContent = state.stage;
+  $("upload-progress-count").textContent = `已完成 ${finishedFiles} / ${state.totalFiles} 张`;
+  $("upload-progress-bytes").textContent = bytesText;
+  $("upload-progress-percent").textContent = `${percent}%`;
+  const track = $("upload-progress-track");
+  track.setAttribute("aria-valuenow", String(percent));
+  track.setAttribute("aria-valuetext", `${percent}% · ${bytesText}`);
+  $("upload-progress-bar").style.width = `${percent}%`;
+  for (const entry of state.entries) {
+    if (!entry.element) continue;
+    entry.element.dataset.state = entry.state;
+    if (entry.statusElement) entry.statusElement.textContent = entry.message;
+  }
+}
+
+function setUploadProgressStage(stage) {
+  if (!uploadProgressState) return;
+  uploadProgressState.stage = stage;
+  scheduleUploadProgressRender();
+}
+
+function failPendingUploadEntries(message) {
+  if (!uploadProgressState) return;
+  for (const entry of uploadProgressState.entries) {
+    if (entry.finished) continue;
+    entry.state = "failed";
+    entry.message = message;
+    entry.finished = true;
+  }
+  scheduleUploadProgressRender();
+}
+
+function putUploadFile(item, file, entry) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", item.upload_url);
+    for (const [name, value] of Object.entries(item.headers || {})) {
+      xhr.setRequestHeader(name, value);
+    }
+    xhr.upload.onprogress = (event) => {
+      if (!entry) return;
+      const loaded = event.lengthComputable ? Math.min(file.size, event.loaded) : file.size;
+      entry.loadedBytes = Math.max(entry.loadedBytes, loaded);
+      const filePercent =
+        file.size > 0 ? Math.min(100, Math.round((entry.loadedBytes / file.size) * 100)) : 100;
+      entry.state = "uploading";
+      entry.message = `上传中 ${filePercent}%`;
+      scheduleUploadProgressRender();
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (entry) {
+          entry.loadedBytes = file.size;
+          entry.state = "uploaded";
+          entry.message = "已上传，等待保存";
+        }
+        scheduleUploadProgressRender();
+        resolve(item);
+      } else {
+        reject(new Error(`上传失败 (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("网络错误"));
+    xhr.onabort = () => reject(new Error("上传已取消"));
+    xhr.send(file);
+  });
+}
+
 async function uploadBatch(files, batchIndex, batchCount, tags, caption) {
   const errors = [];
+  setUploadStatus(`正在准备第 ${batchIndex} / ${batchCount} 批…`);
+  setUploadProgressStage(`正在准备第 ${batchIndex} / ${batchCount} 批`);
   const presign = await api("/api/photos/presign", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -3485,34 +3628,63 @@ async function uploadBatch(files, batchIndex, batchCount, tags, caption) {
   });
   for (const item of presign.errors) {
     errors.push(`${item.filename}: ${item.message}`);
+    const file = files[item.index];
+    const entry = file && uploadProgressState ? uploadProgressState.byFile.get(file) : null;
+    if (entry) {
+      entry.state = "failed";
+      entry.message = item.message;
+      entry.finished = true;
+    }
   }
 
   setUploadStatus(`正在上传第 ${batchIndex} / ${batchCount} 批…`);
+  setUploadProgressStage(`正在上传第 ${batchIndex} / ${batchCount} 批`);
   const uploadResults = await Promise.all(
     presign.items.map(async (item) => {
       const file = files[item.index];
-      if (!file) return { error: `上传文件缺失` };
+      const entry = file && uploadProgressState ? uploadProgressState.byFile.get(file) : null;
+      if (!file) return { error: "上传文件缺失", entry };
+      if (entry) {
+        entry.state = "uploading";
+        entry.message = "上传中 0%";
+      }
+      scheduleUploadProgressRender();
       try {
-        const res = await fetch(item.upload_url, {
-          method: "PUT",
-          headers: item.headers,
-          body: file,
-        });
-        if (!res.ok) return { error: `${file.name}: 上传失败 (${res.status})` };
-        return { item };
-      } catch {
-        return { error: `${file.name}: 上传失败` };
+        const uploaded = await putUploadFile(item, file, entry);
+        return { item: uploaded, entry };
+      } catch (err) {
+        return { error: `${file.name}: ${err.message}`, entry };
       }
     }),
   );
   const uploadedItems = [];
   for (const result of uploadResults) {
-    if (result.error) errors.push(result.error);
-    else uploadedItems.push(result.item);
+    if (result.error) {
+      errors.push(result.error);
+      if (result.entry) {
+        result.entry.state = "failed";
+        result.entry.message = result.error;
+        result.entry.finished = true;
+      }
+    } else {
+      uploadedItems.push(result.item);
+    }
   }
+  scheduleUploadProgressRender();
   if (!uploadedItems.length) return { uploadedCount: 0, errors };
 
+  const itemEntries = new Map();
+  for (const item of uploadedItems) {
+    const file = files[item.index];
+    const entry = file && uploadProgressState ? uploadProgressState.byFile.get(file) : null;
+    if (!entry) continue;
+    entry.state = "saving";
+    entry.message = "保存中…";
+    itemEntries.set(String(item.photo_id), entry);
+  }
+  scheduleUploadProgressRender();
   setUploadStatus(`正在保存第 ${batchIndex} / ${batchCount} 批…`);
+  setUploadProgressStage(`正在保存第 ${batchIndex} / ${batchCount} 批`);
   const confirmed = await api("/api/photos/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -3526,13 +3698,38 @@ async function uploadBatch(files, batchIndex, batchCount, tags, caption) {
       caption,
     }),
   });
+  const confirmedIds = new Set();
+  for (const photo of confirmed.photos) {
+    const photoId = String(photo.id);
+    confirmedIds.add(photoId);
+    const entry = itemEntries.get(photoId);
+    if (entry) {
+      entry.state = "done";
+      entry.message = "已完成";
+      entry.finished = true;
+    }
+  }
   for (const item of confirmed.errors) {
     errors.push(`${item.filename}: ${item.message}`);
+    const entry = itemEntries.get(String(item.photo_id));
+    if (entry) {
+      entry.state = "failed";
+      entry.message = item.message;
+      entry.finished = true;
+    }
   }
+  for (const [photoId, entry] of itemEntries) {
+    if (confirmedIds.has(photoId) || entry.finished) continue;
+    entry.state = "failed";
+    entry.message = "未确认";
+    entry.finished = true;
+  }
+  scheduleUploadProgressRender();
   return { uploadedCount: confirmed.photos.length, errors };
 }
 
 function updateUploadSelection() {
+  if (!uploadBusy) resetUploadProgress();
   const files = Array.from($("file").files);
   const selection = $("file-selection");
   if (!files.length) {
@@ -3576,6 +3773,7 @@ function closeUploadPanel() {
 
 function hideUploadForm() {
   $("upload-form").classList.add("hidden");
+  resetUploadProgress();
   $("file").value = "";
   uploadMoodPicker?.clear();
   $("caption").value = "";
@@ -3611,6 +3809,7 @@ async function upload() {
   const tags = mood ? mood.replace(/[,，]/g, " ") : "";
   const caption = $("caption").value;
   let uploadedCount = 0;
+  initUploadProgress(valid);
   setUploadBusy(true);
   setUploadStatus(`准备上传 ${valid.length} 张照片…`);
   try {
@@ -3619,6 +3818,7 @@ async function upload() {
       uploadedCount += result.uploadedCount;
       errors.push(...result.errors);
     }
+    setUploadProgressStage(errors.length ? "上传结束，部分文件失败" : "上传完成");
     if (uploadedCount > 0) {
       hideUploadForm();
       if (errors.length) setAppError(errors.join("；"));
@@ -3631,6 +3831,8 @@ async function upload() {
       setUploadError(errors.join("；") || "上传失败");
     }
   } catch (err) {
+    failPendingUploadEntries(err.message);
+    setUploadProgressStage("上传中断");
     if (uploadedCount > 0) {
       hideUploadForm();
       setAppError(err.message);
