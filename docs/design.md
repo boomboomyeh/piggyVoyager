@@ -86,6 +86,11 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 上传面板展示总体进度条（已上传字节 / 总字节、百分比、已完成 / 总文件数）、阶段提示（准备 / 上传 / 保存）和单文件状态（等待、上传中 x%、已上传等待保存、保存中、已完成、失败）。
 - 进度条使用 `role="progressbar"` 与 `aria-valuenow` / `aria-valuetext`；关闭面板或重新选择文件时清理进度状态；不涉及后端 API、重试队列、分片或转换状态轮询（由 Issue #8 后续阶段处理）。
 
+**M25 统一批量编辑与上传元数据（Issue #36）**：
+- 新增 `PATCH /api/photos/batch` 统一批量部分更新接口，支持碎碎念/心情/地点/收藏，字段省略=不修改、空值=清空、非空=设置；一次锁内原子保存索引，失败回滚；旧的 `batch-location` / `batch-favorite` 暂时保留兼容。
+- 前端多选编辑弹窗对碎碎念/心情/地点提供「不修改 / 清空 / 设置」三态单选，默认不修改；单张编辑保持既有行为；批量收藏切换到统一接口。
+- 上传面板不新增地点字段，继续由 EXIF/GPS 自动回填；地址/地点字段与 iPhone 地址提取专题见 Issue #46。
+
 **暂不做**：多用户系统、公开分享、相册分组、通用批量导入 UI、拍摄时间字段与前端时间交互（Issue #24）、真实流式上传。
 
 ---
@@ -391,8 +396,9 @@ piggyVoyager/
 | POST | `/api/photos/download-links` | 是 | 直连下载链接：JSON `{"ids": ["uuid", ...], "formats": ["original" \| "webp" \| "jpeg"]}`（默认 `["original"]`，可多选）；每张照片按所选格式生成条目，同图同 key 去重，非 CR2 的 `jpeg` 或缺失的 `webp` 回退原图；返回 `{"data": {"files": [{"filename", "url"}]}}`（presigned GET URL）；无有效照片返回 404 |
 | POST | `/api/photos/download` | 是 | 兼容保留的后端流式 ZIP 接口：JSON `{"ids": [...], "format": "original" \| "webp" \| "jpeg"}`，返回 `application/zip` |
 | PATCH | `/api/photos/{id}` | 是 | 单张部分更新：JSON 可包含 `location`/`geo`/`source`、`caption`、`tags`、`favorite`；省略字段保持不变；`location` 与 `geo` 同时为空时清空地点/坐标/来源，否则必须指定 `source`；`caption` 最长 500 字符，`tags` 自动裁剪去重；返回更新后的 Photo（含 URL）；不存在返回 404 |
-| PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张地点；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
-| PATCH | `/api/photos/batch-favorite` | 是 | 批量收藏或取消收藏：JSON `{"ids": [...], "favorite": true \| false}`；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
+| PATCH | `/api/photos/batch` | 是 | 统一批量部分更新：JSON `{"ids": [...], "caption"?, "tags"?, "favorite"?, "location"?, "geo"?, "source"?}`；省略字段保持不变；`caption: ""/null` 清空、`tags: []/null` 清空，地点字段同时为空时清空地点/坐标/来源，否则必须提供 `source`；一次锁内原子保存索引，失败回滚；返回 `{"data": {"updated": [...], "missing": [...]}}`；`ids` 去重且不可为空 |
+| PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点（兼容保留）：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张地点；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
+| PATCH | `/api/photos/batch-favorite` | 是 | 批量收藏或取消收藏（兼容保留）：JSON `{"ids": [...], "favorite": true \| false}`；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
 
 ### 9.3 响应与错误格式
 

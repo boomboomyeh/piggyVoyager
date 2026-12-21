@@ -152,6 +152,25 @@ class PhotoService:
     def get(self, photo_id: UUID) -> Photo | None:
         return self._album.get(photo_id)
 
+    async def update_photos(
+        self,
+        photo_ids: list[UUID],
+        update: PhotoUpdate,
+    ) -> tuple[list[Photo], list[UUID]]:
+        """Apply a partial metadata update to one or more photos atomically."""
+        changes = _build_photo_changes(update)
+        if not changes:
+            missing = [
+                photo_id
+                for photo_id in dict.fromkeys(photo_ids)
+                if self._album.get(photo_id) is None
+            ]
+            return [], missing
+        return await self._update_photos(
+            photo_ids,
+            lambda now: {**changes, "updated_at": now},
+        )
+
     async def update_locations(
         self,
         photo_ids: list[UUID],
@@ -161,39 +180,19 @@ class PhotoService:
         source: EditableLocationSource | None,
     ) -> tuple[list[Photo], list[UUID]]:
         """Update location fields for one or more photos atomically."""
-        normalized_location, normalized_source = _normalize_location_update(location, geo, source)
-        changes: dict[str, object] = {
-            "location": normalized_location,
-            "geo": geo,
-            "location_source": normalized_source,
-        }
-        return await self._update_photos(
+        return await self.update_photos(
             photo_ids,
-            lambda now: {**changes, "updated_at": now},
+            PhotoUpdate(
+                location_set=True,
+                location=location,
+                geo=geo,
+                source=source,
+            ),
         )
 
     async def update_photo(self, photo_id: UUID, update: PhotoUpdate) -> Photo | None:
         """Apply a partial metadata update to one photo atomically."""
-        changes: dict[str, object] = {}
-        if update.location_set:
-            normalized_location, normalized_source = _normalize_location_update(
-                update.location,
-                update.geo,
-                update.source,
-            )
-            changes.update(
-                {
-                    "location": normalized_location,
-                    "geo": update.geo,
-                    "location_source": normalized_source,
-                }
-            )
-        if update.caption is not None:
-            changes["caption"] = update.caption.strip()
-        if update.tags is not None:
-            changes["tags"] = _normalize_tags(update.tags)
-        if update.favorite is not None:
-            changes["favorite"] = update.favorite
+        changes = _build_photo_changes(update)
         if not changes:
             return self._album.get(photo_id)
         updated, _ = await self._update_photos(
@@ -209,11 +208,7 @@ class PhotoService:
         favorite: bool,
     ) -> tuple[list[Photo], list[UUID]]:
         """Set or clear favorite status for one or more photos atomically."""
-        changes: dict[str, object] = {"favorite": favorite}
-        return await self._update_photos(
-            photo_ids,
-            lambda now: {**changes, "updated_at": now},
-        )
+        return await self.update_photos(photo_ids, PhotoUpdate(favorite=favorite))
 
     async def _update_photos(
         self,
@@ -490,6 +485,30 @@ class PhotoService:
             for photo_id in dict.fromkeys(photo_ids)
             if (photo := self._album.get(photo_id)) is not None
         ]
+
+
+def _build_photo_changes(update: PhotoUpdate) -> dict[str, object]:
+    changes: dict[str, object] = {}
+    if update.location_set:
+        normalized_location, normalized_source = _normalize_location_update(
+            update.location,
+            update.geo,
+            update.source,
+        )
+        changes.update(
+            {
+                "location": normalized_location,
+                "geo": update.geo,
+                "location_source": normalized_source,
+            }
+        )
+    if update.caption is not None:
+        changes["caption"] = update.caption.strip()
+    if update.tags is not None:
+        changes["tags"] = _normalize_tags(update.tags)
+    if update.favorite is not None:
+        changes["favorite"] = update.favorite
+    return changes
 
 
 def _normalize_location(location: str | None) -> str | None:

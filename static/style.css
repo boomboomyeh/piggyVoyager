@@ -2651,6 +2651,77 @@ body.lightbox-open {
   gap: 10px;
 }
 
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.edit-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.batch-field-modes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.edit-meta-fields .batch-field-modes label,
+.batch-field-modes label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.batch-field-modes input[type="radio"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary-border);
+}
+
+.batch-field-modes label:has(input:checked) {
+  border-color: var(--primary-border);
+  background: var(--berry);
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+
+.location-field-block {
+  gap: 8px;
+}
+
+.location-editor-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.location-field-block.batch-disabled #location-editor-controls {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+#photo-edit-caption:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .edit-meta-fields label {
   display: flex;
   flex-direction: column;

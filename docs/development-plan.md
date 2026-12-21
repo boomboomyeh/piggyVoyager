@@ -12,13 +12,13 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/8-upload-progress`（Issue #8 阶段 1 上传进度与阶段反馈）
+- 当前开发分支：`feat/36-batch-metadata`（Issue #36 统一批量编辑）
 - 最近发布：`main` 已发布至 `9f67bce`；PR #23 将 M8–M22 发布生产（2026-12-20），PR #25/#26 与 PR #27/#28 修复容器环境变量同步并支持 Secret 变更后自动重启容器
 - 线上修复（2026-12-20）：生产 `GOOGLE_MAPS_API_KEY` 更新为 GCP 有效 Key，地图恢复正常；Worker 每次请求通过 DO RPC 同步 `envVars` 与指纹，Secret 变更后下一次请求自动重启容器并加载新环境
 - 生产历史数据导入（2026-12-21）：`E:\Photo` 下 1207 张 CR2 已全部串行导入并完成转换，地点全部回填；详见「生产数据导入记录」
 - 方案设计（2026-12-21）：完成 M23「照片浏览体验与性能优化」设计，合并原 Issue #32/#35/#39 到 Issue #39；搜索相关改动单列专题 Issue #41（本阶段仅隐藏搜索入口）；设计见 `docs/design.md` 第 13 节
-- 实施进度（2026-12-21）：M23 全部完成（PR #42 与修复 PR #43 合并 `develop` 并完成测试环境验证，Issue #39 已关闭）；M24 Issue #37 回到顶部按钮已完成（PR #44 合并 `develop`，测试环境验证通过，Issue #37 已关闭）；当前进行 M11 / Issue #8 阶段 1 上传进度与阶段反馈，代码与本地 Playwright 验证已完成，待提交与测试环境验证
-- 待规划大功能：M11 批量上传优化（Issue #8，阶段 1 进行中）；拍摄时间字段与前端时间交互（Issue #24）；搜索专题（Issue #41）
+- 实施进度（2026-12-21）：M23 全部完成（PR #42 与修复 PR #43 合并 `develop` 并完成测试环境验证，Issue #39 已关闭）；M24 Issue #37 回到顶部按钮已完成（PR #44 合并 `develop`，测试环境验证通过，Issue #37 已关闭）；M11 / Issue #8 阶段 1 上传进度已完成（PR #45 合并 `develop`，测试环境验证通过）；当前进行 M25 / Issue #36 统一批量编辑与批量上传元数据，代码与本地验证已完成，待提交与测试环境验证
+- 待规划大功能：M11 批量上传优化后续阶段（Issue #8，阶段 1 已完成）；M25 / #36 统一批量编辑；拍摄时间字段与前端时间交互（Issue #24）；搜索专题（Issue #41）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
 - 生产已验证（2026-12-20/21）：新密码 + TOTP 登录成功；生产地图瓦片正常（Console 无 `InvalidKey`）；1207 张 CR2 上传、转换与地点回填全部成功
 - M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
@@ -46,7 +46,7 @@
 | M8 | 待办修复与工程加固：Backlog 清理（时间时区、错误格式、前端交互、上传一致性、工程配置） | ✅ 已完成 | 2026-12-18 合并 `develop`（`2ec2246`）并在测试环境验证 |
 | M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 经 PR #6 合并 `develop`（`342cc07`）并部署测试环境 |
 | M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 2026-12-18 经 PR #7 合并 `develop`（`90e9d13`）并部署测试环境，端到端验证通过 |
-| M11 | 批量上传优化：上传进度、单文件队列、幂等确认、暂存清理、大文件分片续传 | 🔄 进行中（阶段 1 已完成） | GitHub Issue #8，已拆分 6 个阶段；阶段 1 上传进度与阶段反馈本地验证完成，详见「M11」章节与 issue 正文 |
+| M11 | 批量上传优化：上传进度、单文件队列、幂等确认、暂存清理、大文件分片续传 | 🔄 进行中（阶段 1 已完成） | GitHub Issue #8，已拆分 6 个阶段；阶段 1 上传进度与阶段反馈已随 PR #45 合并并完成测试环境验证，后续阶段待排期 |
 | M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，PR #10 合并 `develop` 并部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | ✅ 已完成 | 13.1–13.3 已完成，已合并 `develop` 并部署测试环境验证；见「M13」章节 |
 | M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | ✅ 已完成 | PR #15 合并 `develop`（`ca21310`）并部署测试环境验证；iPhone 真机 PWA 确认清单见 `docs/deploy.md` 5.5 |
@@ -59,6 +59,7 @@
 | M21 | 测试环境反馈修复：搜索候选布局、iOS 收藏心形 SVG、卡片心情展示、焦虑文案 | ✅ 已完成 | PR #21 合并 `develop`（`b3f6a4a`）；心情图标修复 PR #22（`19aa79a`）；随 PR #23 发布生产（2026-12-20）；见「M21」章节 |
 | M23 | 照片浏览体验与性能优化：页签职责拆分、开屏明信片、分页、总览懒加载与 presigned URL 缓存 | ✅ 已完成 | 合并 Issue #32/#35/#39 至 Issue #39；搜索专题见 Issue #41；PR #42/#43 合并 `develop` 并完成测试环境验证；设计见 `docs/design.md` 第 13 节 |
 | M24 | 回到顶部按钮（Issue #37）：滚动阈值显示、平滑/即时滚动、桌宠与移动端选择栏避让 | ✅ 已完成 | PR #44 合并 `develop` 并完成测试环境验证，Issue #37 已关闭 |
+| M25 | 统一批量编辑与批量上传元数据（Issue #36） | 🔄 实施中 | 统一批量更新接口与多选三态编辑弹窗；设计见 `docs/design.md`，执行记录见「M25」章节；待提交与测试环境验证 |
 
 > PR #23 标题为「发布 M8–M22 到生产环境」；计划表未单列 M22 章节，发布前的心情图标修复记录在 M21 执行情况中。
 
@@ -183,7 +184,7 @@
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 阶段 1 | 前端上传进度与阶段反馈（XHR 字节进度、总体/单文件状态） | 🔄 本地完成，待提交与测试环境验证 |
+| 阶段 1 | 前端上传进度与阶段反馈（XHR 字节进度、总体/单文件状态） | ✅ 已完成（PR #45，测试环境验证通过） |
 | 阶段 2 | 后端批量确认与幂等 confirm（批量校验、一次保存索引、重复确认幂等） | ⏳ 待实施 |
 | 阶段 3 | 前端单文件任务队列、并发限制、超时与重试 | ⏳ 待实施 |
 | 阶段 4 | 暂存前缀与孤儿对象治理（CopyObject + R2 Lifecycle） | ⏳ 待实施 |
@@ -450,17 +451,36 @@
 
 ---
 
-## M24 回到顶部按钮（Issue #37，实施中）
+## M24 回到顶部按钮（Issue #37，已完成）
 
 | # | 任务 | 状态 | 执行情况 |
 |---|------|------|----------|
-| 24.1 | 回到顶部悬浮按钮：滚动阈值显示、平滑/即时滚动、键盘可访问、桌宠与移动端选择栏/安全区避让 | 🔄 实施完成，待验证 | 代码与本地 Playwright 验证完成；待提交与测试环境验证 |
+| 24.1 | 回到顶部悬浮按钮：滚动阈值显示、平滑/即时滚动、键盘可访问、桌宠与移动端选择栏/安全区避让 | ✅ 已完成 | PR #44 合并 `develop`，测试环境验证通过，Issue #37 已关闭 |
 
 **执行情况**：
 - `static/index.html` 新增 `#back-to-top` 原生 button（内联向上箭头 SVG + `aria-label="回到顶部"`）。
 - `static/app.js` 新增 `BACK_TO_TOP_THRESHOLD = 420`、`requestAnimationFrame` 节流的滚动监听、`updateBackToTopVisibility()` 与 `scrollPageToTop()`；`prefersReducedMotion()` 下直接跳转，否则平滑滚动；登录/开屏/退出登录时同步隐藏；按钮仅相册页显示。
 - `static/style.css` 桌面端固定左下角（避开桌宠默认右下角，`z-index: 95`），移动端 ≤640px 固定右下角并适配 `env(safe-area-inset-*)`；`body.has-selection-bar` 时上移到整理选择栏上方。
 - 验证：`node --check static/app.js`、`npx tsc --noEmit`、`git diff --check` 通过；Playwright mock 验证顶部隐藏、滚动 500px 显示、点击平滑回顶并隐藏、`prefers-reduced-motion` 下 Enter 直接回顶、桌面端左下角不与桌宠重叠、390px 移动端整理选择栏上方 18px 间距且无横向溢出。
+
+---
+
+## M25 统一批量编辑与批量上传元数据（实施中，Issue #36）
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 25.1 | 后端统一批量更新接口 `PATCH /api/photos/batch`：字段 set/clear、原子保存、兼容旧接口 | 🔄 本地完成，待验证 | `PhotoService.update_photos`、`BatchPhotoUpdateRequest` 与单测完成 |
+| 25.2 | 前端多选批量编辑：碎碎念/心情/地点三态「不修改/清空/设置」、统一字段/组件、乐观更新与回滚 | 🔄 本地完成，待验证 | 编辑弹窗、上传面板字段复用、批量收藏切统一接口；Playwright 验证通过 |
+
+**决策记录**：
+- 上传面板不新增地点字段，保持 M12 约定；地点/地址字段与 iPhone 地址提取问题由 Issue #46 专题梳理。
+- 多选字段默认「不修改」，三态单选「不修改 / 清空 / 设置」；未选择任何修改字段时不发请求。
+- 旧 `batch-location` / `batch-favorite` 接口保留兼容，待后续确认无调用方后删除（Issue #36 TODO）。
+
+**执行情况（2026-12-21）**：
+- 后端：`PhotoService.update_photos()` 统一复用 `_update_photos()` 锁内原子保存、失败回滚；`PhotoUpdate` 支持 caption/tags/favorite/location 组；路由新增 `PATCH /api/photos/batch` 并放在 `/{photo_id}` 之前，旧接口改为委托统一方法；新增批量设置/清空/校验/索引保存一次/失败回滚单测。
+- 前端：`#location-modal` 多选模式显示碎碎念/心情/地点三态单选，默认不修改；字段控件按模式开关；单张模式保持原行为；多选保存只发送启用字段，调用 `PATCH /api/photos/batch`，乐观更新失败回滚；批量收藏改用统一接口；上传面板碎碎念/心情保留且不增加地点。
+- 验证：`ruff`、`ruff format --check`、`mypy app main.py`、`pytest -q`（195 passed）、`node --check static/app.js`、`npx tsc --noEmit` 通过；Playwright mock 验证默认不修改阻止空提交、只改碎碎念只发送 caption、清空心情发送 tags=[]、清空地点发送三字段 null、失败回滚与错误 toast、批量收藏走统一接口、单张编辑不受影响。
 
 ---
 
