@@ -320,6 +320,7 @@
 - 自由漫游（随机目的地、移动方向水平翻转、停留间隔）；点击随机台词 + 反应 GIF + 爱心；支持拖拽换位置；页面不可见时暂停；`prefers-reduced-motion` 下停止漫游和 GIF 切换，仅保留点击台词。
 - 反应 GIF 复制到 `static/mascots/`（IMG_3976 / IMG_3987 / IMG_3992 / IMG_3982 / IMG_3989），登录后空闲时预加载。
 - 本地 Playwright + mock API 验证：自由移动及方向翻转、点击反应与 GIF 恢复、拖拽、移动端隐藏/恢复桌面显示、reduced-motion 行为。
+- Issue #33 修复：空闲 5 秒未主动点击时自动触发一次台词、反应 GIF 与爱心；手动点击/拖拽重置空闲计时，页面隐藏取消计时，`prefers-reduced-motion` 下不自动互动；反应 GIF 扩充至 12 个、台词扩充至 24 条。
 
 ---
 

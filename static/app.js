@@ -24,6 +24,13 @@ const PET_REACTION_GIFS = [
   "/mascots/IMG_3992.gif",
   "/mascots/IMG_3982.gif",
   "/mascots/IMG_3989.gif",
+  "/mascots/IMG_3969.gif",
+  "/mascots/IMG_3986.gif",
+  "/mascots/IMG_3977.gif",
+  "/mascots/IMG_3970.gif",
+  "/mascots/IMG_3984.gif",
+  "/mascots/IMG_3983.gif",
+  "/mascots/IMG_3990.gif",
 ];
 const PET_PHRASES = [
   "粗去玩咯！",
@@ -34,7 +41,24 @@ const PET_PHRASES = [
   "就你？",
   "抱一下～",
   "看镜头！",
+  "牵手手～",
+  "等等我呀！",
+  "这边风景真好！",
+  "今天也很喜欢你",
+  "拍得好看吗？",
+  "歇一会儿吧～",
+  "你走慢一点嘛～",
+  "风好舒服呀～",
+  "一起看日落吧",
+  "下次还来这里",
+  "快帮我拍一张！",
+  "累了要背背～",
+  "给你比个心",
+  "别乱跑呀～",
+  "好想再出去玩！",
+  "记得想我哦～",
 ];
+const PET_IDLE_REACT_MS = 5000;
 const PET_HIDDEN_QUERY = "(max-width: 760px), (hover: none) and (pointer: coarse)";
 const LOCATION_SEARCH_DEBOUNCE_MS = 350;
 const LOCATION_SEARCH_MIN_CHARS = 2;
@@ -140,6 +164,7 @@ const desktopPetState = {
   downY: 0,
   moveTimer: null,
   reactionTimer: null,
+  autoReactTimer: null,
   speechTimer: null,
   heartTimer: null,
   preloadTimer: null,
@@ -571,12 +596,52 @@ function showPetSpeech(text) {
   pet.speechTimer = setTimeout(() => pet.el.classList.remove("speaking"), 1800);
 }
 
+function clearPetAutoReact() {
+  const pet = desktopPetState;
+  clearTimeout(pet.autoReactTimer);
+  pet.autoReactTimer = null;
+}
+
+function schedulePetAutoReact() {
+  const pet = desktopPetState;
+  clearPetAutoReact();
+  if (
+    !pet.active ||
+    pet.dragging ||
+    document.hidden ||
+    (petHiddenQuery && petHiddenQuery.matches) ||
+    prefersReducedMotion()
+  ) {
+    return;
+  }
+  pet.autoReactTimer = setTimeout(() => {
+    pet.autoReactTimer = null;
+    if (
+      !pet.active ||
+      pet.dragging ||
+      document.hidden ||
+      (petHiddenQuery && petHiddenQuery.matches) ||
+      prefersReducedMotion()
+    ) {
+      return;
+    }
+    reactDesktopPet();
+  }, PET_IDLE_REACT_MS);
+}
+
+function randomPetReaction() {
+  const current = desktopPetState.image.getAttribute("src");
+  const candidates = PET_REACTION_GIFS.filter((src) => src !== current);
+  const pool = candidates.length ? candidates : PET_REACTION_GIFS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 function reactDesktopPet() {
   const pet = desktopPetState;
   if (!pet.active) return;
   showPetSpeech(PET_PHRASES[Math.floor(Math.random() * PET_PHRASES.length)]);
   if (prefersReducedMotion()) return;
-  const reaction = PET_REACTION_GIFS[Math.floor(Math.random() * PET_REACTION_GIFS.length)];
+  const reaction = randomPetReaction();
   setPetGif(reaction);
   pet.el.classList.remove("heart");
   void pet.el.offsetWidth;
@@ -587,6 +652,7 @@ function reactDesktopPet() {
   }, 1900);
   clearTimeout(pet.heartTimer);
   pet.heartTimer = setTimeout(() => pet.el.classList.remove("heart"), 1000);
+  schedulePetAutoReact();
 }
 
 function activateDesktopPet() {
@@ -616,6 +682,7 @@ function activateDesktopPet() {
     pet.preloadTimer = setTimeout(preloadPetReactions, 1800);
   }
   schedulePetMove(900 + Math.random() * 600);
+  schedulePetAutoReact();
 }
 
 function deactivateDesktopPet() {
@@ -626,6 +693,7 @@ function deactivateDesktopPet() {
   pet.moveTimer = null;
   clearTimeout(pet.reactionTimer);
   pet.reactionTimer = null;
+  clearPetAutoReact();
   clearTimeout(pet.speechTimer);
   pet.speechTimer = null;
   clearTimeout(pet.heartTimer);
@@ -652,6 +720,7 @@ function handlePetPointerDown(event) {
   pet.el.classList.add("dragging");
   clearTimeout(pet.moveTimer);
   pet.moveTimer = null;
+  clearPetAutoReact();
 }
 
 function handlePetPointerMove(event) {
@@ -672,6 +741,7 @@ function handlePetPointerUp(event) {
   const moved = Math.hypot(event.clientX - pet.downX, event.clientY - pet.downY);
   if (moved < 5) reactDesktopPet();
   schedulePetMove(900);
+  schedulePetAutoReact();
 }
 
 function handlePetPointerCancel() {
@@ -680,6 +750,7 @@ function handlePetPointerCancel() {
   pet.dragging = false;
   pet.el.classList.remove("dragging");
   schedulePetMove(900);
+  schedulePetAutoReact();
 }
 
 function initDesktopPet() {
@@ -694,9 +765,11 @@ function initDesktopPet() {
     if (document.hidden) {
       clearTimeout(pet.moveTimer);
       pet.moveTimer = null;
+      clearPetAutoReact();
       return;
     }
     schedulePetMove(1200);
+    schedulePetAutoReact();
   });
   window.addEventListener("resize", () => {
     if (!pet.active) return;
