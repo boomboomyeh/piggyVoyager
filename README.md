@@ -48,6 +48,13 @@ PiggyVoyager 是一个情侣旅游相册应用，源于一个真实的痛点：�
 - 📁 **静态资源**：前端位于 `static/`，开屏与桌宠 GIF 等角色资源位于 `static/mascots/`
 - 📱 **主屏幕 Web App**：支持 iPhone Safari 添加到主屏幕，以独立 standalone 窗口打开，配备应用图标与主题色
 
+**规划中（Issue #39，合并 #32 / #35 / #39）**：
+
+- 「足迹总览」只负责地图、全部足迹和右侧明信片浏览；新增「足迹卡片」页签负责选择全部回忆/地点并查看、编辑照片，两个页签共享选中目标
+- 照片列表分页（默认 10 张，可选 20 / 50 张，显示页码）；欢迎开屏明信片独立小请求；足迹总览首批 5 张懒加载与预取
+- 后端 presigned URL 单例 S3 客户端 + 内存 LRU 缓存 + 浏览器 `ResponseCacheControl` 缓存
+- 本阶段隐藏顶部搜索入口，搜索体验专题见 Issue #41；详细设计见 [docs/design.md](docs/design.md) 第 13 节
+
 > 访问地址：生产 https://piggyvoyager.app ｜ 测试 https://test.piggyvoyager.app
 
 <p align="center">🌸 ── ✈️ ── 🌸</p>
@@ -134,4 +141,4 @@ node --check static/zip.js
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M1–M21 已完成并发布生产；容器环境变量同步修复见 PR #25–#28；生产已导入 1207 张历史 CR2；当前开放 Issue #8、#24）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M1–M21 已完成并发布生产；容器环境变量同步修复见 PR #25–#28；生产已导入 1207 张历史 CR2；M23 / Issue #39 实施完成（23.1–23.5 已完成，待提交与测试环境验证）；当前开放 Issue #8、#24、#36、#37、#38、#39、#41）

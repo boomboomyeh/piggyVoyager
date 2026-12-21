@@ -12,11 +12,13 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`docs/sync-m21-prod-import`（文档同步）
+- 当前开发分支：`feat/photo-perf-32-35-39`（M23 实施完成，23.1–23.5 已完成，待提交与测试环境验证）
 - 最近发布：`main` 已发布至 `9f67bce`；PR #23 将 M8–M22 发布生产（2026-12-20），PR #25/#26 与 PR #27/#28 修复容器环境变量同步并支持 Secret 变更后自动重启容器
 - 线上修复（2026-12-20）：生产 `GOOGLE_MAPS_API_KEY` 更新为 GCP 有效 Key，地图恢复正常；Worker 每次请求通过 DO RPC 同步 `envVars` 与指纹，Secret 变更后下一次请求自动重启容器并加载新环境
 - 生产历史数据导入（2026-12-21）：`E:\Photo` 下 1207 张 CR2 已全部串行导入并完成转换，地点全部回填；详见「生产数据导入记录」
-- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）；拍摄时间字段与前端时间交互（Issue #24）
+- 方案设计（2026-12-21）：完成 M23「照片浏览体验与性能优化」设计，合并原 Issue #32/#35/#39 到 Issue #39；搜索相关改动单列专题 Issue #41（本阶段仅隐藏搜索入口）；设计见 `docs/design.md` 第 13 节
+- 实施进度（2026-12-21）：M23.1 后端 presigned URL 单例客户端、LRU 缓存与 `ResponseCacheControl` 已完成；M23.2 欢迎开屏明信片独立小请求已完成；M23.3 前端页签职责拆分、共享选中目标、上传面板移出与隐藏搜索入口已完成；M23.4 照片列表分页（默认 10、可选 20/50、页码与 `X-Total-Count`）已完成；M23.5 足迹总览懒加载、收藏优先、精确地点查询与图片预取已完成，`pytest` 192 passed，Playwright mock 验证通过；下一步提交并部署测试环境验证
+- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）；拍摄时间字段与前端时间交互（Issue #24）；M23 照片浏览体验与性能优化（Issue #39，合并 #32/#35/#39）；搜索专题（Issue #41）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
 - 生产已验证（2026-12-20/21）：新密码 + TOTP 登录成功；生产地图瓦片正常（Console 无 `InvalidKey`）；1207 张 CR2 上传、转换与地点回填全部成功
 - M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
@@ -55,6 +57,7 @@
 | M19 | 首屏预取与即时交互：开屏/首页数据复用、关键图片预取、收藏与编辑乐观更新 | ✅ 已完成 | 经 PR #20 合并 `develop`（`8dabf02`）；含 19.1–19.3；见「M19」章节 |
 | M20 | 碎碎念、心情与地图搜索联动：字段语义、24 个 SVG 心情单选、搜索自动联想与候选选择 | ✅ 已完成 | 经 PR #20 合并 `develop`（`f3b03a7`）；含 20.1–20.3；见「M20」章节 |
 | M21 | 测试环境反馈修复：搜索候选布局、iOS 收藏心形 SVG、卡片心情展示、焦虑文案 | ✅ 已完成 | PR #21 合并 `develop`（`b3f6a4a`）；心情图标修复 PR #22（`19aa79a`）；随 PR #23 发布生产（2026-12-20）；见「M21」章节 |
+| M23 | 照片浏览体验与性能优化：页签职责拆分、开屏明信片、分页、总览懒加载与 presigned URL 缓存 | 🔄 实施完成，待验证 | 合并 Issue #32/#35/#39 至 Issue #39；搜索专题见 Issue #41；设计见 `docs/design.md` 第 13 节；23.1–23.5 代码与本地验证完成，待提交与测试环境验证 |
 
 > PR #23 标题为「发布 M8–M22 到生产环境」；计划表未单列 M22 章节，发布前的心情图标修复记录在 M21 执行情况中。
 
@@ -390,6 +393,51 @@
 
 ---
 
+## M23 照片浏览体验与性能优化（规划中，Issue #39，合并 #32 / #35）
+
+目标：解决 1200+ 张照片场景下的首屏/总览加载慢、开屏明信片为空、列表一百条过重和页签选中错位问题。原 Issue #32（开屏明信片）、#35（列表分页）、#39（总览预览缓存）合并到总 Issue #39 跟踪；搜索相关能力另开专题 Issue #41，本阶段仅隐藏搜索入口与前端触发逻辑。详细设计见 `docs/design.md` 第 13 节。
+
+### 决策记录
+
+- **页签职责**：默认「足迹总览」只浏览地图/全部足迹/右侧明信片，不显示照片管理区；「卡片」改名「足迹卡片」，维护「全部回忆」+ 地点选择与照片查看/编辑。
+- **选择模型**：两个页签共享同一选中目标（全部回忆或地点）；总览选择带入足迹卡片并复用已加载列表，卡片选择同步总览；未标记地点仅卡片可选，切总览回落到全部回忆；「查看这 X 张照片」只负责切页和定位。
+- **上传与搜索**：上传面板移出照片区，两个页签都可打开；本阶段隐藏顶部搜索框/按钮并停用前端触发，后端搜索能力保留（Issue #41）。
+- **分页**：默认 10 张，可选 10/20/50，显示紧凑页码；有照片即显示分页栏（单页禁用翻页）；后端 `GET /api/photos` 增加 `X-Total-Count` 响应头；切换目标/每页数量回到第 1 页，转换中轮询保持状态；排序保持 `created_at` 升序。
+- **开屏**：不等待首页大列表，独立请求收藏 3 张 + 不足时兜底 6 张，优先 `display_url`，保留 7 秒超时和手动进入按钮。
+- **总览懒加载**：首屏 5 张、每次追加 5 张、剩余 2 张时预取、轮播 3 秒；全部回忆按全局 `created_at` 升序；单地点增加 `location_exact=true` 精确匹配、收藏优先且移除 12 张上限；预取后续 1–2 张 `display_url`。
+- **后端缓存**：`R2Client` 复用单例 S3 client（lifespan 关闭）；presigned GET 内存 LRU 缓存 1800 秒 / 4096 条；R2 签名有效期 3600 秒；浏览器通过 `ResponseCacheControl="private, max-age=1800"` 缓存（实际窗口按签名到期余量收缩）。
+- **按钮调整**：移除顶部「查看全部足迹」，由足迹卡片的「全部回忆」选择项承担。
+
+### 任务拆分
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 23.1 | 后端 presigned URL 单例客户端 + LRU 缓存 + `ResponseCacheControl` + 配置与单测 | ✅ 已完成 | 已完成代码与单测；`ruff`、`mypy`、`pytest`（188 passed）通过；详见下方执行情况 |
+| 23.2 | 欢迎开屏明信片独立小请求（#32） | ✅ 已完成 | 已完成代码与 Playwright mock 验证；详见下方执行情况 |
+| 23.3 | 前端页签职责拆分 + 隐藏搜索入口 + 共享选中目标 | ✅ 已完成 | 已完成代码与 Playwright mock 验证；详见下方执行情况 |
+| 23.4 | 照片列表分页（#35） | ✅ 已完成 | 后端 `X-Total-Count` + `AlbumService.count_photos`；前端 10/20/50、紧凑页码、重置与请求防竞态；详见下方执行情况 |
+| 23.5 | 足迹总览懒加载与预取（#39） | ✅ 已完成 | 首屏 5/批量 5/提前 2 张预取；`location_exact`；全部回忆与单地点加载策略；快速点击加载态、过期请求丢弃与图片预取；详见下方执行情况 |
+
+### 执行情况
+
+- **23.1（2026-12-21）**：`R2Client` 改为锁内懒加载并复用单例 aioboto3 S3 client，新增 `close()` 并由 `bootstrap` 注入 `app.state.r2_client`、`main.py` lifespan 收尾；`presign_get` 增加 `OrderedDict` LRU 缓存（默认 TTL 1800 秒、最多 4096 条，key `(r2_key, expires_in)`），R2 签名保持 3600 秒，URL 附带 `ResponseCacheControl="private, max-age=<cache_ttl>"`（按 `expires_in` 预留安全余量）；`get_stream` 仅关闭响应 body；新增 `presigned_url_cache_ttl_seconds` / `presigned_url_cache_max_entries` 配置；补充缓存命中/过期/LRU、共享 client 生命周期、流式关闭和 bootstrap 注入单测；`ruff check`、`ruff format --check`、`mypy app main.py`、`pytest -q`（188 passed）全部通过。
+
+- **23.2（2026-12-21）**：`fetchWelcomeSplashPhotos()` 去掉 `homePhotosPromise` 依赖，独立请求收藏 `favorite=true&limit=3&offset=0`，不足 3 张时请求 `limit=6&offset=0` 并排除重复照片补齐；`showWelcomeSplash()` 不再接收首页 Promise，`showApp()` 仅并行启动首页加载；继续优先 `display_url` 并保留预加载、7 秒超时、手动进入按钮与会话恢复跳过逻辑；`node --check static/app.js`、`npx tsc --noEmit` 通过；Playwright mock 验证延迟 8 秒的 `limit=101` 请求下收藏 3 张明信片正常显示且按钮可用，以及收藏仅 1 张时会触发 `limit=6` 兜底补齐到 3 张。
+
+- **23.3（2026-12-21）**：`static/index.html` 页签改为「足迹总览 / 足迹卡片」，隐藏顶部 `.search-bar`，移除「查看全部足迹」按钮，将 `#upload-form` 移出照片区并为照片区增加 `#photos-section`；`static/app.js` 以 `activePlace` 为唯一选中源并派生总览选择，足迹卡片新增明确「全部回忆」卡片，卡片点击直接选中，两个页签共享选中目标且当前目标已加载时复用列表/轮播缓存，未标记地点切回总览回落全部回忆；`loadPhotos` 增加选择 key 与请求序号防竞态，轮询仅在足迹卡片可见时运行，初始 `startHomeLoad` 不再加载照片管理列表；上传成功后按当前页签刷新地点/总览及照片列表；移除前端搜索函数、事件监听和 `search-input` 引用，后端搜索参数保留；`static/style.css` 增加「全部回忆」卡片封面样式与顶栏按钮右对齐；`node --check static/app.js`、`npx tsc --noEmit`、`git diff --check` 通过；Playwright mock 验证默认总览隐藏照片区且无 `limit=101` 列表请求、页签切换、全部回忆/地点选择双向同步、缓存复用、未标记地点回落、查看照片跳转、总览上传面板与 390px 无横向溢出；详见 `docs/design.md` 第 13 节。
+
+- **23.4（2026-12-21）**：后端 `AlbumService.count_photos()` 与 `GET /api/photos` 的 `X-Total-Count` 响应头（响应体不变）；前端 `api()` 拆出 `requestApi()` 以读取响应头，照片列表改为 `limit=pageSize`（默认 10，可选 20/50）、`offset=page*pageSize`，不再拉取 `PAGE_SIZE+1` 再前端切片；新增页码区、每页数量选择器、紧凑省略号页码、当前页 `aria-current` 与单页禁用状态，有照片即显示分页栏，切换地点/每页数量回到第 1 页，保留请求 token/选择 key 防竞态与转换中轮询状态；删除导致超页时回退到最后一页；响应头缺失时保留降级翻页判断；补充分页样式与移动端适配；新增/更新后端测试；`ruff`、`ruff format --check`、`mypy`、`pytest`（190 passed）、`node --check static/app.js`、`npx tsc --noEmit` 通过；Playwright mock 验证 25 张照片默认 10 张/3 页、页码切换、地点筛选重置为 2 页、每页 20 张单页显示且下拉可用、390px 无横向溢出。
+
+- **23.5（2026-12-21）**：后端 `SearchQuery.location_exact` 与 `GET /api/photos?location_exact=true` 支持规范化地点精确匹配（忽略大小写，默认保留子串匹配）；前端移除一次性 `fetchOverviewPhotos`，新增 `overviewLoader` 按每批 5 张懒加载：全部回忆按全局 `created_at` 升序分页拉取并循环补足 5 张可预览照片；单地点先按 `favorite=true` 再按 `favorite=false` 加载、带 `location_exact=true`、移除 12 张上限；`pendingPhotos` 队列确保跨批次/收藏普通阶段切换不丢照片；当前幻灯片之后剩余已加载数量 ≤2 时预取下一批（约提前 6 秒），同时预取后续 1–2 张 `display_url`（使用小范围 Image 引用）；支持快速点击超出已加载范围时显示「加载中…」并在加载完成后继续推进、过期 token/loader 校验、追加批次只更新圆点/进度不重设当前图片、空状态/错误占位与切回总览时的已加载缓存复用；`pytest`（192 passed）、`ruff`、`mypy`、`node --check static/app.js`、`npx tsc --noEmit` 通过；Playwright mock 验证全部回忆首批 5 张与提前预取、`display_url` 展示与预取、Tokyo 精确查询收藏优先后加载 13 张超过原 12 张上限并显示进度、快速点击加载占位与完成后继续。
+
+### 验收与流程
+
+- 每个步骤单独完成并停下确认；完成后运行 `ruff check`、`ruff format --check`、`mypy app main.py`、`pytest -q`、`node --check static/app.js`、`npx tsc --noEmit`。
+- Playwright mock 覆盖：延迟 8 秒的 `/api/photos?limit=101` 下开屏明信片正常显示；分页默认 10/切换 20/50/页码/reset；总览首批 5 张、提前预取、快速点击加载态、地点切换过期请求丢弃。
+- 每步同步更新 `docs/design.md`、`docs/development-plan.md`、`README.md`；测试环境验证后再决定发布生产。
+
+---
+
 ## 待办与已知问题（Backlog）
 
 以下问题来自 2026-12-18 的代码/文档一致性 Review，作为 M8 候选任务池；具体排期与拆解确认后同步到 M8 任务表：
@@ -431,6 +479,7 @@
 - 拍摄时间字段与前端展示/排序交互（Issue #24）
 - 通用批量导入 / 批量上传弱网鲁棒性优化（Issue #8）
 - 前端地点/时间筛选
+- 搜索体验专题（Issue #41）
 - 回滚流程完善（release tag 规范、`workflow_dispatch inputs.ref` 使用文档化）
 - 元数据存储评估：当照片达到数万张、需要多实例或复杂关系查询时，通过 `MetadataRepositoryProtocol` 迁移 D1 或按年份分片 `index.json`
 - 图片格式扩展：Live Photo（HEIC/JPEG + MOV）、ProRAW DNG、GIF 动图等按需评估

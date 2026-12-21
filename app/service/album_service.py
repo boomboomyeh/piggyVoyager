@@ -13,6 +13,10 @@ class AlbumService:
     def search(self, query: SearchQuery) -> list[Photo]:
         return self._album.search(query)
 
+    def count_photos(self, query: SearchQuery) -> int:
+        """Return the total number of photos matching the query."""
+        return len(self._album.search(query))
+
     def list_photos(
         self,
         query: SearchQuery,

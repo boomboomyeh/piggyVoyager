@@ -63,6 +63,7 @@ async def bootstrap(settings: Settings, app_state: Any) -> None:
     )
 
     app_state.settings = settings
+    app_state.r2_client = client
     app_state.photo_service = PhotoService(
         album,
         storage,
