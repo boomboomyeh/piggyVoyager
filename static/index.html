@@ -55,7 +55,7 @@
   <div id="app-view" class="hidden">
     <header>
       <h1 class="brand-title"><img class="brand-icon" src="/icons/icon-192.png" width="30" height="30" alt=""><span>PiggyVoyager</span></h1>
-      <div class="search-bar">
+      <div class="search-bar hidden">
         <input id="search-input" type="text" placeholder="搜索地点、城市、碎碎念、心情..." aria-label="搜索地点、城市、碎碎念、心情">
         <button id="search-btn">搜索</button>
       </div>
@@ -70,10 +70,9 @@
           <p class="places-subtitle">从一起走过的城市和目的地开始，重温旅途。</p>
         </div>
         <div class="places-heading-actions">
-          <button id="show-all-photos" class="ghost-btn hidden" type="button">查看全部足迹</button>
           <div id="places-view-switch" class="view-switch hidden" role="group" aria-label="旅行足迹视图">
             <button id="places-view-overview" class="active" type="button" aria-pressed="true">足迹总览</button>
-            <button id="places-view-cards" type="button" aria-pressed="false">卡片</button>
+            <button id="places-view-cards" type="button" aria-pressed="false">足迹卡片</button>
           </div>
         </div>
       </div>
@@ -137,25 +136,6 @@
       </div>
     </section>
 
-    <section class="photos-section">
-      <div class="section-heading">
-        <h2 id="photos-title">全部照片</h2>
-        <button id="organize-toggle" class="ghost-btn hidden" type="button" aria-pressed="false">整理照片</button>
-      </div>
-
-    <div id="selection-bar" class="toolbar hidden" role="region" aria-label="照片选择与整理">
-      <div class="toolbar-summary">
-        <label><input id="select-all" type="checkbox"> 全选本页</label>
-        <span id="selected-count">已选 0 张</span>
-      </div>
-      <div class="toolbar-actions">
-        <button id="edit-location-selected" disabled>编辑信息</button>
-        <button id="favorite-selected" disabled>收藏所选</button>
-        <button id="delete-selected" disabled>删除所选</button>
-        <button id="download-selected" disabled>下载所选</button>
-      </div>
-    </div>
-
     <section id="upload-form" class="upload-panel hidden" aria-labelledby="upload-panel-title">
       <div class="upload-panel-header">
         <div>
@@ -185,14 +165,44 @@
       </div>
     </section>
 
+    <section id="photos-section" class="photos-section hidden">
+      <div class="section-heading">
+        <h2 id="photos-title">全部回忆</h2>
+        <button id="organize-toggle" class="ghost-btn hidden" type="button" aria-pressed="false">整理照片</button>
+      </div>
+
+    <div id="selection-bar" class="toolbar hidden" role="region" aria-label="照片选择与整理">
+      <div class="toolbar-summary">
+        <label><input id="select-all" type="checkbox"> 全选本页</label>
+        <span id="selected-count">已选 0 张</span>
+      </div>
+      <div class="toolbar-actions">
+        <button id="edit-location-selected" disabled>编辑信息</button>
+        <button id="favorite-selected" disabled>收藏所选</button>
+        <button id="delete-selected" disabled>删除所选</button>
+        <button id="download-selected" disabled>下载所选</button>
+      </div>
+    </div>
+
     <p id="app-error" class="error"></p>
 
     <main id="photo-grid"></main>
 
-    <nav id="pagination" class="pagination hidden">
-      <button id="prev-page">上一页</button>
-      <span id="page-info">第 1 页</span>
-      <button id="next-page">下一页</button>
+    <nav id="pagination" class="pagination hidden" aria-label="照片分页">
+      <div class="pagination-pages">
+        <button id="prev-page" type="button" aria-label="上一页">上一页</button>
+        <div id="page-numbers" class="page-numbers" role="group" aria-label="页码导航"></div>
+        <button id="next-page" type="button" aria-label="下一页">下一页</button>
+      </div>
+      <span id="page-info" aria-live="polite">第 1 / 1 页</span>
+      <label class="page-size-control" for="page-size">
+        <span>每页</span>
+        <select id="page-size" aria-label="每页照片数量">
+          <option value="10">10 张</option>
+          <option value="20">20 张</option>
+          <option value="50">50 张</option>
+        </select>
+      </label>
     </nav>
     </section>
   </div>

@@ -83,6 +83,21 @@ def test_search_location_excludes_none() -> None:
     assert [p.location for p in results] == ["Tokyo", "Kyoto"]
 
 
+def test_search_location_exact_matches_normalized_location() -> None:
+    album = Album(
+        [
+            _photo(location="Tokyo"),
+            _photo(location="Tokyo Tower"),
+            _photo(location=" tokyo "),
+            _photo(location=None),
+        ]
+    )
+    results = album.search(SearchQuery(location="Tokyo", location_exact=True))
+    assert [photo.location for photo in results] == ["Tokyo", " tokyo "]
+    substring = album.search(SearchQuery(location="Tokyo"))
+    assert len(substring) == 3
+
+
 def test_search_time_range_uses_created_at() -> None:
     album = Album(
         [

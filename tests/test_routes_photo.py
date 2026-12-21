@@ -125,8 +125,48 @@ def test_list_photos_supports_limit_and_offset(client: TestClient) -> None:
             files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
             data={"caption": f"photo {i}"},
         )
-    page = client.get("/api/photos", params={"limit": 2, "offset": 1}).json()["data"]
+    response = client.get("/api/photos", params={"limit": 2, "offset": 1})
+    assert response.headers["x-total-count"] == "3"
+    page = response.json()["data"]
     assert len(page) == 2
+
+
+def test_list_photos_returns_filtered_total_header(client: TestClient) -> None:
+    _login(client)
+    for name, location in (("a.jpg", "Tokyo"), ("b.jpg", "Tokyo"), ("c.jpg", "Kyoto")):
+        client.post(
+            "/api/photos",
+            files={"file": (name, make_image_bytes(), "image/jpeg")},
+            data={"location": location},
+        )
+
+    response = client.get("/api/photos", params={"location": "Tokyo", "limit": 1, "offset": 0})
+    assert response.headers["x-total-count"] == "2"
+    assert len(response.json()["data"]) == 1
+
+    empty = client.get("/api/photos", params={"location": "nowhere"})
+    assert empty.headers["x-total-count"] == "0"
+    assert empty.json()["data"] == []
+
+
+def test_list_photos_supports_exact_location_filter(client: TestClient) -> None:
+    _login(client)
+    for name, location in (("a.jpg", "Tokyo"), ("b.jpg", "Tokyo Tower")):
+        client.post(
+            "/api/photos",
+            files={"file": (name, make_image_bytes(), "image/jpeg")},
+            data={"location": location},
+        )
+
+    exact = client.get(
+        "/api/photos",
+        params={"location": "tokyo", "location_exact": "true"},
+    )
+    assert exact.headers["x-total-count"] == "1"
+    assert [photo["location"] for photo in exact.json()["data"]] == ["Tokyo"]
+
+    substring = client.get("/api/photos", params={"location": "tokyo"})
+    assert substring.headers["x-total-count"] == "2"
 
 
 def test_batch_upload_returns_partial_results(client: TestClient) -> None:

@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
-const PAGE_SIZE = 100;
+const DEFAULT_PAGE_SIZE = 10;
+const PAGE_SIZE_OPTIONS = [10, 20, 50];
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_BATCH_BYTES = 80 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
@@ -9,10 +10,15 @@ const DEFAULT_MAP_CENTER = { lat: 20, lng: 0 };
 const DEFAULT_MAP_ZOOM = 2;
 const OVERVIEW_SLIDE_INTERVAL_MS = 3000;
 const OVERVIEW_DOT_LIMIT = 12;
+const OVERVIEW_BATCH_SIZE = 5;
+const OVERVIEW_PREFETCH_THRESHOLD = 2;
+const OVERVIEW_PREFETCH_IMAGE_COUNT = 2;
 const OVERVIEW_ALL_KEY = "__all_memories__";
 const LOGIN_SPLASH_MIN_MS = 720;
 const WELCOME_SPLASH_LOAD_TIMEOUT_MS = 7000;
 const WELCOME_IMAGE_TIMEOUT_MS = 5000;
+const WELCOME_POSTCARD_LIMIT = 3;
+const WELCOME_FALLBACK_FETCH_LIMIT = 6;
 const SPLASH_EXIT_MS = 260;
 const PET_SIZE = 92;
 const PET_MARGIN = 16;
@@ -127,9 +133,13 @@ const OVERVIEW_MAP_STYLES = [
 ];
 
 let currentPage = 0;
+let pageSize = DEFAULT_PAGE_SIZE;
+let totalPhotoCount = null;
 let hasNextPage = false;
 let pollTimer = null;
 let currentPhotos = [];
+let photosLoadedKey = null;
+let photosLoadToken = 0;
 let places = [];
 let activePlace = null;
 let placesView = "overview";
@@ -140,15 +150,18 @@ let overviewMapPromise = null;
 let overviewMapState = "idle";
 let overviewRenderedZoom = null;
 let overviewMarkers = [];
-let overviewSelectedKey = null;
 let overviewLoadedKey = null;
 let overviewLoadedCover = "";
+let overviewLoadedComplete = false;
 let overviewDetailToken = 0;
+let overviewLoader = null;
 let overviewSlidePhotos = [];
 let overviewSlideIndex = 0;
 let overviewSlideTimer = null;
+let overviewStepAfterLoad = 0;
 let overviewSlideshowHovered = false;
 let overviewSlideshowFocused = false;
+const overviewPrefetchedImages = new Map();
 let lightboxPhoto = null;
 let lightboxPhotos = [];
 let lightboxIndex = -1;
@@ -206,7 +219,7 @@ const locationEditor = {
   searchTimer: null,
 };
 
-async function api(path, options = {}) {
+async function requestApi(path, options = {}) {
   const res = await fetch(path, options);
   const body = await res.json().catch(() => null);
   if (!res.ok) {
@@ -216,7 +229,12 @@ async function api(path, options = {}) {
     }
     throw new Error(message);
   }
-  return body ? body.data : null;
+  return { data: body ? body.data : null, response: res };
+}
+
+async function api(path, options = {}) {
+  const { data } = await requestApi(path, options);
+  return data;
 }
 
 function setAppError(message) {
@@ -389,13 +407,9 @@ function prefetchHomeCriticalImages(photos) {
 
 function startHomeLoad() {
   ensureRuntimeConfig();
-  const placesPromise = loadPlaces({ silent: true });
-  const photosPromise = loadPhotos(0);
-  Promise.allSettled([placesPromise, photosPromise]).then((results) => {
-    const photos = results[1].status === "fulfilled" ? results[1].value : [];
-    prefetchHomeCriticalImages(photos);
+  return loadPlaces({ silent: true }).then(() => {
+    prefetchHomeCriticalImages([]);
   });
-  return { placesPromise, photosPromise };
 }
 
 function schedulePlacesRefresh() {
@@ -406,33 +420,30 @@ function schedulePlacesRefresh() {
   }, 250);
 }
 
-async function fetchWelcomeSplashPhotos(homePhotosPromise) {
+async function fetchWelcomeSplashPhotos() {
   const selected = [];
   try {
-    const favorites = (await api("/api/photos?favorite=true&limit=100&offset=0")) || [];
-    selected.push(...shuffleList(previewablePhotos(favorites)).slice(0, 3));
+    const favorites =
+      (await api(
+        `/api/photos?favorite=true&limit=${WELCOME_POSTCARD_LIMIT}&offset=0`,
+      )) || [];
+    selected.push(...shuffleList(previewablePhotos(favorites)).slice(0, WELCOME_POSTCARD_LIMIT));
   } catch {
-    // Fall back to random photos when favorites are unavailable.
+    // Fall back to recent photos when favorites are unavailable.
   }
-  if (selected.length === 3) return selected;
+  if (selected.length === WELCOME_POSTCARD_LIMIT) return selected;
   let photos = [];
   try {
-    photos = (await homePhotosPromise) || [];
+    photos =
+      (await api(`/api/photos?limit=${WELCOME_FALLBACK_FETCH_LIMIT}&offset=0`)) || [];
   } catch {
     photos = [];
-  }
-  if (!photos.length) {
-    try {
-      photos = (await api("/api/photos?limit=100&offset=0")) || [];
-    } catch {
-      photos = [];
-    }
   }
   const selectedIds = new Set(selected.map((photo) => photo.id));
   const fallback = shuffleList(
     previewablePhotos(photos).filter((photo) => !selectedIds.has(photo.id)),
   );
-  selected.push(...fallback.slice(0, 3 - selected.length));
+  selected.push(...fallback.slice(0, WELCOME_POSTCARD_LIMIT - selected.length));
   return selected;
 }
 
@@ -523,7 +534,7 @@ function setWelcomeSplashReady() {
   enter.textContent = "进入我们的相册";
 }
 
-function showWelcomeSplash(homePhotosPromise = Promise.resolve([])) {
+function showWelcomeSplash() {
   const token = ++welcomeSplashToken;
   if (welcomeSplashTimer) clearTimeout(welcomeSplashTimer);
   setSplashMode("welcome");
@@ -531,7 +542,7 @@ function showWelcomeSplash(homePhotosPromise = Promise.resolve([])) {
   photos.innerHTML = "";
   photos.classList.add("hidden");
   setWelcomeSplashLoading();
-  const loadPhotos = fetchWelcomeSplashPhotos(homePhotosPromise)
+  const loadPhotos = fetchWelcomeSplashPhotos()
     .then((items) => preloadWelcomeSplashPhotos(items))
     .catch(() => []);
   const timeout = new Promise((resolve) => {
@@ -887,21 +898,31 @@ function showLogin() {
   $("organize-toggle").setAttribute("aria-pressed", "false");
   stopOverviewSlideshow();
   overviewDetailToken += 1;
+  overviewLoader = null;
   overviewSlidePhotos = [];
   overviewSlideIndex = 0;
-  overviewSelectedKey = null;
+  overviewStepAfterLoad = 0;
+  clearOverviewPrefetchedImages();
   overviewLoadedKey = null;
   overviewLoadedCover = "";
+  overviewLoadedComplete = false;
   overviewRenderedZoom = null;
   placesView = "overview";
   updatePlacesViewButtons();
-  $("places-overview").classList.add("hidden");
   clearOverviewMarkers();
   mapsConfigPromise = null;
   selectedIds.clear();
+  currentPage = 0;
+  pageSize = DEFAULT_PAGE_SIZE;
+  totalPhotoCount = null;
+  hasNextPage = false;
   currentPhotos = [];
+  photosLoadedKey = null;
+  photosLoadToken += 1;
+  $("page-size").value = String(DEFAULT_PAGE_SIZE);
   places = [];
   activePlace = null;
+  updatePlacesViewVisibility();
   showPasswordStep();
   $("login-view").classList.remove("hidden");
   $("app-view").classList.add("hidden");
@@ -926,10 +947,10 @@ function showApp(options = {}) {
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
   activePlace = null;
-  const homeLoad = startHomeLoad();
+  startHomeLoad();
   activateDesktopPet();
   if (options.welcomeSplash) {
-    showWelcomeSplash(homeLoad.photosPromise);
+    showWelcomeSplash();
   } else if (options.hideSplash !== false) {
     hideSplash();
   }
@@ -984,14 +1005,22 @@ async function logout() {
   }
 }
 
-function search() {
-  activePlace = null;
-  renderPlaceSelection();
-  loadPhotos(0);
-}
-
 function placeKey(place) {
   return place.location === null ? "__unplaced__" : place.location;
+}
+
+function activePhotoKey() {
+  return activePlace ? placeKey(activePlace) : OVERVIEW_ALL_KEY;
+}
+
+function overviewSelectionKey() {
+  return activePlace && activePlace.location !== null ? activePlace.location : null;
+}
+
+function overviewSelectedPlace() {
+  const location = overviewSelectionKey();
+  if (location === null) return null;
+  return namedPlaces().find((place) => place.location === location) || null;
 }
 
 function isActivePlace(place) {
@@ -1019,16 +1048,38 @@ function formatPlaceDates(place) {
 }
 
 function renderPlaceSelection() {
-  $("show-all-photos").classList.toggle("hidden", activePlace === null);
   $("photos-title").textContent = activePlace
     ? activePlace.location || "未标记地点"
-    : "全部照片";
+    : "全部回忆";
   renderPlaces();
 }
 
 function renderPlaces() {
   const grid = $("places-grid");
   grid.innerHTML = "";
+  if (places.length > 0) {
+    const allCard = document.createElement("button");
+    allCard.type = "button";
+    allCard.className = "place-card place-card-all";
+    if (activePlace === null) allCard.classList.add("active");
+    const allCover = document.createElement("div");
+    allCover.className = "place-cover";
+    allCover.textContent = "全部";
+    const allInfo = document.createElement("div");
+    allInfo.className = "place-info";
+    const allName = document.createElement("span");
+    allName.className = "place-name";
+    allName.textContent = "全部回忆";
+    const allMeta = document.createElement("span");
+    allMeta.className = "place-meta";
+    allMeta.textContent = [`${totalOverviewPhotos()} 张`, formatOverviewAllDates()]
+      .filter(Boolean)
+      .join(" · ");
+    allInfo.append(allName, allMeta);
+    allCard.append(allCover, allInfo);
+    allCard.addEventListener("click", () => selectPlace(null, { fromCards: true }));
+    grid.appendChild(allCard);
+  }
   for (const place of places) {
     const card = document.createElement("button");
     card.type = "button";
@@ -1058,23 +1109,54 @@ function renderPlaces() {
     meta.textContent = [place.photo_count + " 张", dates].filter(Boolean).join(" · ");
     info.append(name, meta);
     card.append(cover, info);
-    card.addEventListener("click", () => {
-      activePlace = isActivePlace(place) ? null : place;
-      $("search-input").value = "";
-      renderPlaceSelection();
-      loadPhotos(0);
-    });
+    card.addEventListener("click", () => selectPlace(place, { fromCards: true }));
     grid.appendChild(card);
   }
   updatePlacesViewVisibility();
+}
+
+function selectPlace(place, options = {}) {
+  const nextPlace = place || null;
+  const nextKey = nextPlace ? placeKey(nextPlace) : OVERVIEW_ALL_KEY;
+  const changed = nextKey !== activePhotoKey();
+  if (!changed && placesView === "cards") return;
+  activePlace = nextPlace;
+  if (changed) renderPlaceSelection();
+  if (placesView === "overview") {
+    refreshOverview();
+    if (options.scrollDetail && window.matchMedia("(max-width: 960px)").matches) {
+      $("overview-detail").scrollIntoView({
+        block: "start",
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+      });
+    }
+    return;
+  }
+  if (changed) loadPhotos(0);
+}
+
+function ensurePhotoListForSelection() {
+  if (photosLoadedKey === activePhotoKey()) {
+    schedulePhotoPoll();
+    return;
+  }
+  loadPhotos(0);
 }
 
 async function loadPlaces(options = {}) {
   try {
     const data = await api("/api/places");
     places = (data && data.places) || [];
+    let selectionFellBack = false;
+    if (activePlace) {
+      const selectedKey = placeKey(activePlace);
+      const replacement = places.find((place) => placeKey(place) === selectedKey) || null;
+      selectionFellBack = replacement === null;
+      activePlace = replacement;
+    }
     renderPlaceSelection();
     refreshOverview();
+    if (placesView === "cards" && selectionFellBack) loadPhotos(0);
     return places;
   } catch (err) {
     if (!options.silent) setAppError(err.message);
@@ -1101,6 +1183,7 @@ function updatePlacesViewVisibility() {
   $("places-grid").classList.toggle("hidden", overview || !hasPlaces);
   $("places-empty").classList.toggle("hidden", overview || hasPlaces);
   $("places-overview").classList.toggle("hidden", !overview);
+  $("photos-section").classList.toggle("hidden", placesView !== "cards");
 }
 
 function setPlacesView(view) {
@@ -1108,6 +1191,11 @@ function setPlacesView(view) {
   updatePlacesViewButtons();
   updatePlacesViewVisibility();
   if (placesView === "overview") {
+    if (activePlace && activePlace.location === null) {
+      activePlace = null;
+      renderPlaceSelection();
+    }
+    clearPoll();
     overviewSlideshowHovered = false;
     overviewSlideshowFocused = false;
     refreshOverview();
@@ -1115,8 +1203,14 @@ function setPlacesView(view) {
   }
   stopOverviewSlideshow();
   overviewDetailToken += 1;
-  overviewLoadedKey = null;
-  overviewLoadedCover = "";
+  if (!overviewLoadedComplete) {
+    overviewLoader = null;
+    overviewLoadedKey = null;
+    overviewLoadedCover = "";
+    overviewStepAfterLoad = 0;
+  }
+  renderPlaceSelection();
+  ensurePhotoListForSelection();
 }
 
 function totalOverviewPhotos() {
@@ -1135,18 +1229,23 @@ function refreshOverview() {
     return;
   }
   const named = namedPlaces();
-  const selected =
-    overviewSelectedKey === null
-      ? null
-      : named.find((place) => place.location === overviewSelectedKey) || null;
+  const selected = overviewSelectedPlace();
   const targetKey = selected ? selected.location : OVERVIEW_ALL_KEY;
   const targetSignature = selected ? selected.cover_thumb_url || "" : overviewAllSignature();
-  if (overviewLoadedKey !== targetKey || overviewLoadedCover !== targetSignature) {
-    selectOverviewTarget(selected, { preserveSlide: overviewLoadedKey === targetKey });
+  const loaded =
+    overviewLoadedComplete &&
+    overviewLoadedKey === targetKey &&
+    overviewLoadedCover === targetSignature;
+  if (!loaded) {
+    selectOverviewTarget(selected, {
+      preserveSlide: overviewLoadedComplete && overviewLoadedKey === targetKey,
+    });
   } else {
     updateOverviewDetailMeta(selected);
     updateOverviewPinSelection();
     if (!overviewSlideTimer) startOverviewSlideshow();
+    maybePrefetchOverview();
+    prefetchOverviewImages();
   }
   if (named.some((place) => place.geo)) {
     ensureOverviewMap();
@@ -1234,106 +1333,246 @@ function renderOverviewDetailShell(place) {
   $("overview-slide-progress").classList.add("hidden");
 }
 
+function createOverviewLoader(place, preservePhotoId = null) {
+  return {
+    place,
+    phase: place ? "favorites" : "all",
+    offset: 0,
+    loading: false,
+    exhausted: false,
+    seenIds: new Set(),
+    pendingPhotos: [],
+    rawPhotoCount: 0,
+    firstRawCaption: "",
+    preservePhotoId,
+  };
+}
+
+function buildOverviewQueryParams(loader) {
+  const params = new URLSearchParams();
+  if (loader.place) {
+    if (loader.place.location === null) {
+      params.set("unplaced", "true");
+    } else {
+      params.set("location", loader.place.location);
+      params.set("location_exact", "true");
+    }
+    params.set("favorite", loader.phase === "favorites" ? "true" : "false");
+  }
+  params.set("limit", String(OVERVIEW_BATCH_SIZE));
+  params.set("offset", String(loader.offset));
+  return params;
+}
+
+function clearOverviewPrefetchedImages() {
+  for (const image of overviewPrefetchedImages.values()) image.src = "";
+  overviewPrefetchedImages.clear();
+}
+
+function prefetchOverviewImages() {
+  const needed = new Set();
+  for (let offset = 1; offset <= OVERVIEW_PREFETCH_IMAGE_COUNT; offset += 1) {
+    const photo = overviewSlidePhotos[overviewSlideIndex + offset];
+    if (!photo) break;
+    const url = photo.display_url || photo.thumb_url;
+    if (url) needed.add(url);
+  }
+  for (const [url, image] of overviewPrefetchedImages) {
+    if (needed.has(url)) continue;
+    image.src = "";
+    overviewPrefetchedImages.delete(url);
+  }
+  for (const url of needed) {
+    if (overviewPrefetchedImages.has(url)) continue;
+    const image = new Image();
+    image.src = url;
+    overviewPrefetchedImages.set(url, image);
+  }
+}
+
+function showOverviewEmptyState(loader) {
+  stopOverviewSlideshow();
+  const image = $("overview-slide-image");
+  image.classList.add("hidden");
+  image.classList.remove("visible");
+  const placeholder = $("overview-slide-placeholder");
+  placeholder.textContent =
+    loader.rawPhotoCount > 0 ? "这组照片还没有可预览的图片" : "暂时找不到这组照片";
+  placeholder.classList.remove("hidden");
+  $("overview-detail-note").textContent =
+    loader.firstRawCaption || "这段回忆还没有写下碎碎念。";
+  $("overview-slide-prev").classList.add("hidden");
+  $("overview-slide-next").classList.add("hidden");
+  $("overview-slide-dots").innerHTML = "";
+  $("overview-slide-dots").classList.add("hidden");
+  $("overview-slide-progress").classList.add("hidden");
+}
+
+function showOverviewLoadingPlaceholder() {
+  stopOverviewSlideshow();
+  const image = $("overview-slide-image");
+  image.classList.add("hidden");
+  image.classList.remove("visible");
+  const placeholder = $("overview-slide-placeholder");
+  placeholder.textContent = "加载中…";
+  placeholder.classList.remove("hidden");
+}
+
 function selectOverviewTarget(place, options = {}) {
   const targetKey = place ? place.location : OVERVIEW_ALL_KEY;
   const previousPhotoId =
-    options.preserveSlide && overviewLoadedKey === targetKey
+    options.preserveSlide && overviewLoadedComplete && overviewLoadedKey === targetKey
       ? overviewSlidePhotos[overviewSlideIndex]?.id || null
       : null;
-  overviewSelectedKey = place ? place.location : null;
   overviewLoadedKey = targetKey;
   overviewLoadedCover = place ? place.cover_thumb_url || "" : overviewAllSignature();
+  overviewLoadedComplete = false;
   stopOverviewSlideshow();
   overviewDetailToken += 1;
+  clearOverviewPrefetchedImages();
+  overviewLoader = createOverviewLoader(place, previousPhotoId);
   overviewSlidePhotos = [];
   overviewSlideIndex = 0;
+  overviewStepAfterLoad = 0;
   overviewSlideshowHovered = false;
   overviewSlideshowFocused = false;
   renderOverviewDetailShell(place);
   updateOverviewPinSelection();
-  loadOverviewPhotos(place, previousPhotoId);
-  if (options.scrollDetail && window.matchMedia("(max-width: 960px)").matches) {
-    $("overview-detail").scrollIntoView({
-      block: "start",
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
-  }
+  loadNextOverviewBatch();
 }
 
-async function fetchOverviewPhotos(place, token) {
-  if (place) {
-    const params = new URLSearchParams();
-    if (place.location === null) params.set("unplaced", "true");
-    else params.set("location", place.location);
-    params.set("limit", "100");
-    params.set("offset", "0");
-    return (await api(`/api/photos?${params.toString()}`)) || [];
-  }
-  const all = [];
-  let offset = 0;
-  while (true) {
-    const params = new URLSearchParams();
-    params.set("limit", "100");
-    params.set("offset", String(offset));
-    const batch = (await api(`/api/photos?${params.toString()}`)) || [];
-    if (token !== overviewDetailToken) return null;
-    all.push(...batch);
-    if (batch.length < 100) break;
-    offset += batch.length;
-  }
-  return all;
-}
-
-async function loadOverviewPhotos(place, preservePhotoId = null) {
+async function loadNextOverviewBatch() {
+  const loader = overviewLoader;
+  if (!loader || loader.loading || loader.exhausted) return;
   const token = overviewDetailToken;
+  const firstLoad = !overviewLoadedComplete;
+  loader.loading = true;
+  let added = 0;
+  let failed = false;
   try {
-    const photos = await fetchOverviewPhotos(place, token);
-    if (photos === null || token !== overviewDetailToken) return;
-    const matched = place
-      ? photos.filter((photo) =>
-          place.location === null
-            ? !(photo.location || "").trim()
-            : (photo.location || "").trim() === place.location,
-        )
-      : photos;
-    const previewable = matched.filter((photo) => photo.display_url || photo.thumb_url);
-    const slides = place
-      ? [...previewable]
-          .sort(
-            (left, right) =>
-              Number(Boolean(right.favorite)) - Number(Boolean(left.favorite)) ||
-              new Date(left.created_at).getTime() - new Date(right.created_at).getTime(),
-          )
-          .slice(0, 12)
-      : previewable;
-    overviewSlidePhotos = slides;
-    overviewSlideIndex = 0;
-    if (preservePhotoId) {
-      const preservedIndex = slides.findIndex((photo) => photo.id === preservePhotoId);
-      if (preservedIndex >= 0) overviewSlideIndex = preservedIndex;
+    while (added < OVERVIEW_BATCH_SIZE && !loader.exhausted && token === overviewDetailToken) {
+      const pendingPhoto = loader.pendingPhotos.shift();
+      if (pendingPhoto) {
+        if (loader.seenIds.has(pendingPhoto.id)) continue;
+        loader.seenIds.add(pendingPhoto.id);
+        overviewSlidePhotos.push(pendingPhoto);
+        if (loader.preservePhotoId === pendingPhoto.id) {
+          overviewSlideIndex = overviewSlidePhotos.length - 1;
+          loader.preservePhotoId = null;
+        }
+        added += 1;
+        continue;
+      }
+      const params = buildOverviewQueryParams(loader);
+      const batch = (await api(`/api/photos?${params.toString()}`)) || [];
+      if (token !== overviewDetailToken || loader !== overviewLoader) return;
+      if (loader.rawPhotoCount === 0 && batch.length > 0) {
+        loader.firstRawCaption = batch[0].caption || "";
+      }
+      loader.rawPhotoCount += batch.length;
+      loader.offset += batch.length;
+      const rawComplete = batch.length < OVERVIEW_BATCH_SIZE;
+      for (const photo of batch) {
+        if (photo.display_url || photo.thumb_url) loader.pendingPhotos.push(photo);
+      }
+      if (rawComplete) {
+        if (loader.phase === "favorites") {
+          loader.phase = "regular";
+          loader.offset = 0;
+        } else {
+          loader.exhausted = true;
+        }
+      }
     }
-    if (!slides.length) {
+  } catch (err) {
+    if (token !== overviewDetailToken || loader !== overviewLoader) return;
+    failed = true;
+    overviewStepAfterLoad = 0;
+    if (!overviewSlidePhotos.length) {
+      overviewLoadedComplete = false;
+      stopOverviewSlideshow();
       $("overview-slide-image").classList.add("hidden");
       const placeholder = $("overview-slide-placeholder");
-      placeholder.textContent = matched.length
-        ? "这组照片还没有可预览的图片"
-        : "暂时找不到这组照片";
+      placeholder.textContent = "照片预览加载失败";
       placeholder.classList.remove("hidden");
-      $("overview-detail-note").textContent = matched[0]?.caption || "这段回忆还没有写下碎碎念。";
+      $("overview-detail-note").textContent = err.message;
+      $("overview-slide-prev").classList.add("hidden");
+      $("overview-slide-next").classList.add("hidden");
       $("overview-slide-dots").classList.add("hidden");
       $("overview-slide-progress").classList.add("hidden");
-      return;
+    } else if ($("overview-slide-image").classList.contains("hidden")) {
+      renderOverviewSlide();
+    }
+  } finally {
+    if (loader === overviewLoader) loader.loading = false;
+  }
+  if (failed || token !== overviewDetailToken || loader !== overviewLoader) return;
+  overviewLoadedComplete = true;
+  loader.preservePhotoId = null;
+  if (!overviewSlidePhotos.length) {
+    showOverviewEmptyState(loader);
+    return;
+  }
+  if (firstLoad) {
+    renderOverviewSlide();
+  } else if (overviewStepAfterLoad > 0) {
+    const steps = overviewStepAfterLoad;
+    overviewStepAfterLoad = 0;
+    const lastIndex = overviewSlidePhotos.length - 1;
+    if (overviewSlideIndex < lastIndex) {
+      overviewSlideIndex = Math.min(overviewSlideIndex + steps, lastIndex);
+    } else if (loader.exhausted && overviewSlidePhotos.length > 1) {
+      overviewSlideIndex = (overviewSlideIndex + steps) % overviewSlidePhotos.length;
     }
     renderOverviewSlide();
-    startOverviewSlideshow();
-  } catch (err) {
-    if (token !== overviewDetailToken) return;
-    $("overview-slide-image").classList.add("hidden");
-    const placeholder = $("overview-slide-placeholder");
-    placeholder.textContent = "照片预览加载失败";
-    placeholder.classList.remove("hidden");
-    $("overview-detail-note").textContent = err.message;
+  } else {
+    updateOverviewSlideControls();
+    prefetchOverviewImages();
   }
+  if (!overviewSlideTimer) startOverviewSlideshow();
+  maybePrefetchOverview();
+}
+
+function maybePrefetchOverview() {
+  if (placesView !== "overview" || !overviewLoader) return;
+  const remaining = overviewSlidePhotos.length - 1 - overviewSlideIndex;
+  if (remaining <= OVERVIEW_PREFETCH_THRESHOLD) loadNextOverviewBatch();
+}
+
+function updateOverviewSlideControls() {
+  const photo = overviewSlidePhotos[overviewSlideIndex];
+  if (!photo) return;
+  const total = overviewSlidePhotos.length;
+  const multiple = total > 1;
+  const canNavigate = multiple || Boolean(overviewLoader && !overviewLoader.exhausted);
+  $("overview-slide-prev").classList.toggle("hidden", !canNavigate);
+  $("overview-slide-next").classList.toggle("hidden", !canNavigate);
+  const dots = $("overview-slide-dots");
+  const progress = $("overview-slide-progress");
+  const useDots = multiple && total <= OVERVIEW_DOT_LIMIT;
+  dots.innerHTML = "";
+  dots.classList.toggle("hidden", !useDots);
+  progress.classList.toggle("hidden", !multiple || useDots);
+  if (useDots) {
+    overviewSlidePhotos.forEach((item, index) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.className =
+        index === overviewSlideIndex ? "overview-slide-dot active" : "overview-slide-dot";
+      dot.setAttribute("aria-label", `第 ${index + 1} 张照片`);
+      dot.setAttribute("aria-pressed", String(index === overviewSlideIndex));
+      dot.addEventListener("click", () => {
+        overviewSlideIndex = index;
+        overviewStepAfterLoad = 0;
+        renderOverviewSlide();
+        startOverviewSlideshow();
+      });
+      dots.appendChild(dot);
+    });
+  } else if (multiple) {
+    progress.textContent = `${overviewSlideIndex + 1} / ${total}`;
+  }
+  $("overview-detail-note").textContent = photo.caption || "这段回忆还没有写下碎碎念。";
 }
 
 function renderOverviewSlide() {
@@ -1353,41 +1592,30 @@ function renderOverviewSlide() {
   };
   image.src = source;
   if (image.complete && image.naturalWidth > 0) image.classList.add("visible");
-  const total = overviewSlidePhotos.length;
-  const multiple = total > 1;
-  $("overview-slide-prev").classList.toggle("hidden", !multiple);
-  $("overview-slide-next").classList.toggle("hidden", !multiple);
-  const dots = $("overview-slide-dots");
-  const progress = $("overview-slide-progress");
-  const useDots = multiple && total <= OVERVIEW_DOT_LIMIT;
-  dots.innerHTML = "";
-  dots.classList.toggle("hidden", !useDots);
-  progress.classList.toggle("hidden", !multiple || useDots);
-  if (useDots) {
-    overviewSlidePhotos.forEach((item, index) => {
-      const dot = document.createElement("button");
-      dot.type = "button";
-      dot.className =
-        index === overviewSlideIndex ? "overview-slide-dot active" : "overview-slide-dot";
-      dot.setAttribute("aria-label", `第 ${index + 1} 张照片`);
-      dot.setAttribute("aria-pressed", String(index === overviewSlideIndex));
-      dot.addEventListener("click", () => {
-        overviewSlideIndex = index;
-        renderOverviewSlide();
-        startOverviewSlideshow();
-      });
-      dots.appendChild(dot);
-    });
-  } else if (multiple) {
-    progress.textContent = `${overviewSlideIndex + 1} / ${total}`;
-  }
-  $("overview-detail-note").textContent = photo.caption || "这段回忆还没有写下碎碎念。";
+  updateOverviewSlideControls();
+  prefetchOverviewImages();
+  maybePrefetchOverview();
 }
 
 function stepOverviewSlide(delta) {
-  if (overviewSlidePhotos.length < 2) return;
-  overviewSlideIndex =
-    (overviewSlideIndex + delta + overviewSlidePhotos.length) % overviewSlidePhotos.length;
+  if (!overviewSlidePhotos.length) return;
+  const target = overviewSlideIndex + delta;
+  if (target >= overviewSlidePhotos.length) {
+    if (overviewLoader && !overviewLoader.exhausted) {
+      overviewStepAfterLoad += 1;
+      showOverviewLoadingPlaceholder();
+      loadNextOverviewBatch();
+      return;
+    }
+    if (overviewSlidePhotos.length < 2) return;
+    overviewSlideIndex = 0;
+  } else if (target < 0) {
+    if (overviewSlidePhotos.length < 2) return;
+    overviewSlideIndex = overviewSlidePhotos.length - 1;
+  } else {
+    overviewSlideIndex = target;
+  }
+  overviewStepAfterLoad = 0;
   renderOverviewSlide();
   startOverviewSlideshow();
 }
@@ -1401,25 +1629,26 @@ function stopOverviewSlideshow() {
 
 function startOverviewSlideshow() {
   stopOverviewSlideshow();
-  if (overviewSlidePhotos.length < 2) return;
+  if (placesView !== "overview" || overviewSlidePhotos.length < 2) return;
   if (prefersReducedMotion() || overviewSlideshowHovered || overviewSlideshowFocused) return;
   overviewSlideTimer = setInterval(() => {
-    overviewSlideIndex = (overviewSlideIndex + 1) % overviewSlidePhotos.length;
+    if (overviewSlideIndex + 1 < overviewSlidePhotos.length) {
+      overviewSlideIndex += 1;
+      renderOverviewSlide();
+      return;
+    }
+    if (overviewLoader && !overviewLoader.exhausted) {
+      maybePrefetchOverview();
+      return;
+    }
+    overviewSlideIndex = 0;
     renderOverviewSlide();
   }, OVERVIEW_SLIDE_INTERVAL_MS);
 }
 
 function viewOverviewPlacePhotos() {
-  const place =
-    overviewSelectedKey === null
-      ? null
-      : namedPlaces().find((item) => item.location === overviewSelectedKey) || null;
-  activePlace = place;
-  $("search-input").value = "";
   setPlacesView("cards");
-  renderPlaceSelection();
-  loadPhotos(0);
-  const target = document.querySelector(".photos-section");
+  const target = $("photos-section");
   if (target) {
     target.scrollIntoView({
       block: "start",
@@ -1459,11 +1688,12 @@ function updateOverviewFallbackList() {
   const list = $("overview-location-list");
   list.innerHTML = "";
 
+  const selectedKey = overviewSelectionKey();
   const allButton = document.createElement("button");
   allButton.type = "button";
   allButton.className = "overview-list-item overview-list-item-all";
   allButton.dataset.placeKey = OVERVIEW_ALL_KEY;
-  const allActive = overviewSelectedKey === null;
+  const allActive = selectedKey === null;
   allButton.classList.toggle("active", allActive);
   allButton.setAttribute("aria-pressed", String(allActive));
   const allCover = document.createElement("span");
@@ -1481,7 +1711,7 @@ function updateOverviewFallbackList() {
     .join(" · ");
   allInfo.append(allName, allMeta);
   allButton.append(allCover, allInfo);
-  allButton.addEventListener("click", () => selectOverviewTarget(null, { scrollDetail: true }));
+  allButton.addEventListener("click", () => selectPlace(null, { scrollDetail: true }));
   list.appendChild(allButton);
 
   for (const place of named) {
@@ -1489,7 +1719,7 @@ function updateOverviewFallbackList() {
     button.type = "button";
     button.className = "overview-list-item";
     button.dataset.placeKey = place.location || "";
-    const active = place.location === overviewSelectedKey;
+    const active = place.location === selectedKey;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
     const cover = document.createElement("span");
@@ -1519,7 +1749,7 @@ function updateOverviewFallbackList() {
       .join(" · ");
     info.append(name, meta);
     button.append(cover, info);
-    button.addEventListener("click", () => selectOverviewTarget(place, { scrollDetail: true }));
+    button.addEventListener("click", () => selectPlace(place, { scrollDetail: true }));
     list.appendChild(button);
   }
   updateOverviewPinSelection();
@@ -1531,22 +1761,23 @@ function clearOverviewMarkers() {
 }
 
 function updateOverviewPinSelection() {
-  const hasSelection = overviewSelectedKey !== null;
+  const selectedKey = overviewSelectionKey();
+  const hasSelection = selectedKey !== null;
   for (const marker of overviewMarkers) {
     const element = marker.overlay && marker.overlay.pinElement;
     if (!element) continue;
     const selected =
       hasSelection &&
       (marker.kind === "cluster"
-        ? marker.places.some((place) => place.location === overviewSelectedKey)
-        : marker.place.location === overviewSelectedKey);
+        ? marker.places.some((place) => place.location === selectedKey)
+        : marker.place.location === selectedKey);
     element.classList.toggle("selected", selected);
   }
   document.querySelectorAll(".overview-list-item").forEach((button) => {
     const active =
       button.dataset.placeKey === OVERVIEW_ALL_KEY
-        ? overviewSelectedKey === null
-        : button.dataset.placeKey === overviewSelectedKey;
+        ? selectedKey === null
+        : button.dataset.placeKey === selectedKey;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
@@ -1725,7 +1956,7 @@ function zoomToOverviewCluster(places) {
     places.map((place) => `${place.geo.latitude},${place.geo.longitude}`),
   );
   if (distinct.size === 1) {
-    selectOverviewTarget(places[0], { scrollDetail: true });
+    selectPlace(places[0], { scrollDetail: true });
     return;
   }
   const bounds = new overviewMaps.LatLngBounds();
@@ -1758,7 +1989,7 @@ function createOverviewPin(place, size, index) {
       button.setAttribute("aria-label", `查看 ${place.location}`);
       button.addEventListener("click", (event) => {
         event.stopPropagation();
-        selectOverviewTarget(place, { scrollDetail: true });
+        selectPlace(place, { scrollDetail: true });
       });
       const photo = document.createElement("span");
       photo.className = "overview-pin-photo";
@@ -1886,53 +2117,135 @@ function createOverviewCluster(places, size) {
   return new ClusterOverlay();
 }
 
+function schedulePhotoPoll() {
+  if (placesView !== "cards" || pollTimer) return;
+  if (!currentPhotos.some((photo) => ["pending", "processing"].includes(photo.processing_status))) {
+    return;
+  }
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (placesView !== "cards") return;
+    loadPlaces();
+    loadPhotos(currentPage, true);
+  }, 3000);
+}
+
+function parseTotalPhotoCount(response) {
+  const raw = response.headers.get("X-Total-Count");
+  if (raw === null || raw.trim() === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+}
+
 async function loadPhotos(page = 0, preserveSelection = false) {
-  const keyword = $("search-input").value.trim();
+  const selectionKey = activePhotoKey();
+  const token = ++photosLoadToken;
   const params = new URLSearchParams();
-  if (keyword) params.set("keyword", keyword);
   if (activePlace) {
     if (activePlace.location === null) params.set("unplaced", "true");
     else params.set("location", activePlace.location);
   }
-  params.set("limit", String(PAGE_SIZE + 1));
-  params.set("offset", String(page * PAGE_SIZE));
+  params.set("limit", String(pageSize));
+  params.set("offset", String(page * pageSize));
 
   clearPoll();
   if (!preserveSelection) selectedIds.clear();
   setAppError("");
   try {
-    const photos = await api(`/api/photos?${params.toString()}`);
-    currentPage = page;
-    hasNextPage = photos.length > PAGE_SIZE;
-    const pagePhotos = photos.slice(0, PAGE_SIZE);
-    currentPhotos = pagePhotos;
-    for (const id of Array.from(selectedIds)) {
-      if (!pagePhotos.some((photo) => photo.id === id)) selectedIds.delete(id);
+    const { data, response } = await requestApi(`/api/photos?${params.toString()}`);
+    if (token !== photosLoadToken || selectionKey !== activePhotoKey()) return [];
+    const photos = data || [];
+    const total = parseTotalPhotoCount(response);
+    if (total !== null && page > 0 && photos.length === 0 && total > 0) {
+      const lastPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+      if (lastPage !== page) return loadPhotos(lastPage, preserveSelection);
     }
-    renderPhotos(pagePhotos);
+    currentPage = page;
+    currentPhotos = photos;
+    totalPhotoCount = total;
+    hasNextPage = total !== null ? (page + 1) * pageSize < total : photos.length === pageSize;
+    photosLoadedKey = selectionKey;
+    for (const id of Array.from(selectedIds)) {
+      if (!photos.some((photo) => photo.id === id)) selectedIds.delete(id);
+    }
+    renderPhotos(photos);
     renderPagination();
     updateSelectionBar();
-    if (pagePhotos.some((photo) => ["pending", "processing"].includes(photo.processing_status))) {
-      pollTimer = setTimeout(() => {
-        pollTimer = null;
-        loadPlaces();
-        loadPhotos(currentPage, true);
-      }, 3000);
-    }
-    return pagePhotos;
+    schedulePhotoPoll();
+    return photos;
   } catch (err) {
+    if (token !== photosLoadToken || selectionKey !== activePhotoKey()) return [];
     setAppError(err.message);
     return [];
   }
 }
 
+function buildPageItems(current, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const pages = new Set([1, total, current - 1, current, current + 1]);
+  if (current <= 3) {
+    for (let page = 2; page <= 4; page += 1) pages.add(page);
+  }
+  if (current >= total - 2) {
+    for (let page = total - 3; page < total; page += 1) pages.add(page);
+  }
+  const sorted = [...pages].filter((page) => page >= 1 && page <= total).sort((a, b) => a - b);
+  const items = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) items.push("ellipsis");
+    items.push(sorted[i]);
+  }
+  return items;
+}
+
 function renderPagination() {
   const pagination = $("pagination");
-  const visible = currentPage > 0 || hasNextPage;
-  pagination.classList.toggle("hidden", !visible);
-  $("page-info").textContent = `第 ${currentPage + 1} 页`;
+  const hasPhotos =
+    totalPhotoCount !== null
+      ? totalPhotoCount > 0
+      : currentPhotos.length > 0 || currentPage > 0 || hasNextPage;
+  pagination.classList.toggle("hidden", !hasPhotos);
+  const sizeSelect = $("page-size");
+  if (sizeSelect.value !== String(pageSize)) sizeSelect.value = String(pageSize);
+  const numbers = $("page-numbers");
+  numbers.innerHTML = "";
+  if (!hasPhotos) {
+    numbers.classList.add("hidden");
+    return;
+  }
+  const totalPages =
+    totalPhotoCount !== null ? Math.max(1, Math.ceil(totalPhotoCount / pageSize)) : null;
+  $("page-info").textContent =
+    totalPages !== null ? `第 ${currentPage + 1} / ${totalPages} 页` : `第 ${currentPage + 1} 页`;
   $("prev-page").disabled = currentPage === 0;
-  $("next-page").disabled = !hasNextPage;
+  $("next-page").disabled = totalPages !== null ? currentPage >= totalPages - 1 : !hasNextPage;
+  if (totalPages === null || totalPages <= 1) {
+    numbers.classList.add("hidden");
+    return;
+  }
+  numbers.classList.remove("hidden");
+  for (const item of buildPageItems(currentPage + 1, totalPages)) {
+    if (item === "ellipsis") {
+      const ellipsis = document.createElement("span");
+      ellipsis.className = "page-ellipsis";
+      ellipsis.textContent = "…";
+      ellipsis.setAttribute("aria-hidden", "true");
+      numbers.appendChild(ellipsis);
+      continue;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "page-number";
+    button.textContent = String(item);
+    button.setAttribute("aria-label", `第 ${item} 页`);
+    if (item === currentPage + 1) {
+      button.classList.add("active");
+      button.setAttribute("aria-current", "page");
+    } else {
+      button.addEventListener("click", () => loadPhotos(item - 1));
+    }
+    numbers.appendChild(button);
+  }
 }
 
 function renderPhotos(photos) {
@@ -3239,6 +3552,12 @@ function hideUploadForm() {
   $("file-selection").textContent = "可一次选择多张照片，自动分批上传。";
 }
 
+async function refreshAfterUpload() {
+  const tasks = [loadPlaces()];
+  if (placesView === "cards") tasks.push(loadPhotos(0));
+  await Promise.all(tasks);
+}
+
 async function upload() {
   if (uploadBusy) return;
   setAppError("");
@@ -3274,7 +3593,7 @@ async function upload() {
         ? `已上传 ${uploadedCount} 张，${errors.length} 个文件未成功`
         : `已上传 ${uploadedCount} 张照片`;
       showToast(message, errors.length ? "error" : "success");
-      await Promise.all([loadPhotos(0), loadPlaces()]);
+      await refreshAfterUpload();
     } else {
       setUploadError(errors.join("；") || "上传失败");
     }
@@ -3283,7 +3602,7 @@ async function upload() {
       hideUploadForm();
       setAppError(err.message);
       showToast(`已上传 ${uploadedCount} 张，其余上传中断`, "error");
-      await Promise.all([loadPhotos(0), loadPlaces()]);
+      await refreshAfterUpload();
     } else {
       setUploadError(err.message);
     }
@@ -3303,16 +3622,6 @@ $("totp-code").addEventListener("keydown", (e) => {
 });
 $("totp-back-btn").addEventListener("click", showPasswordStep);
 $("logout-btn").addEventListener("click", logout);
-$("search-btn").addEventListener("click", search);
-$("search-input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") search();
-});
-$("show-all-photos").addEventListener("click", () => {
-  activePlace = null;
-  $("search-input").value = "";
-  renderPlaceSelection();
-  loadPhotos(0);
-});
 $("places-view-cards").addEventListener("click", () => setPlacesView("cards"));
 $("places-view-overview").addEventListener("click", () => setPlacesView("overview"));
 $("overview-slide-prev").addEventListener("click", () => stepOverviewSlide(-1));
@@ -3341,6 +3650,12 @@ $("cancel-upload").addEventListener("click", closeUploadPanel);
 $("submit-upload").addEventListener("click", upload);
 $("prev-page").addEventListener("click", () => loadPhotos(currentPage - 1));
 $("next-page").addEventListener("click", () => loadPhotos(currentPage + 1));
+$("page-size").addEventListener("change", () => {
+  const nextSize = Number($("page-size").value);
+  if (!PAGE_SIZE_OPTIONS.includes(nextSize) || nextSize === pageSize) return;
+  pageSize = nextSize;
+  loadPhotos(0);
+});
 $("organize-toggle").addEventListener("click", () => setOrganizeMode(!organizeMode));
 $("select-all").addEventListener("change", toggleSelectAll);
 $("edit-location-selected").addEventListener("click", () => {

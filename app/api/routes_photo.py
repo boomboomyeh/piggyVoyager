@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -33,10 +33,12 @@ router = APIRouter(prefix="/api/photos", dependencies=[Depends(get_current_sessi
 
 @router.get("")
 async def list_photos(
+    response: Response,
     album: Annotated[AlbumService, Depends(get_album_service)],
     photos: Annotated[PhotoService, Depends(get_photo_service)],
     keyword: str | None = None,
     location: str | None = None,
+    location_exact: bool = False,
     unplaced: bool = False,
     start: AwareDatetime | None = None,
     end: AwareDatetime | None = None,
@@ -48,6 +50,7 @@ async def list_photos(
     query = SearchQuery(
         keyword=keyword,
         location=location,
+        location_exact=location_exact,
         unplaced=unplaced,
         start=start,
         end=end,
@@ -55,6 +58,7 @@ async def list_photos(
         favorite=favorite,
     )
     matched = album.list_photos(query, limit=limit, offset=offset)
+    response.headers["X-Total-Count"] = str(album.count_photos(query))
     return {"data": await photos.present_photos(matched)}
 
 
