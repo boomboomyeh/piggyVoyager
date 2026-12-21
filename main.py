@@ -38,6 +38,7 @@ def create_app() -> FastAPI:
             yield
         finally:
             await app.state.conversion_service.stop()
+            await app.state.r2_client.close()
 
     app = FastAPI(
         lifespan=lifespan,

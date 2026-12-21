@@ -27,7 +27,8 @@ def _settings() -> Settings:
 
 
 def test_bootstrap_injects_settings_and_services(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(bootstrap_module, "R2Client", lambda _settings: object())
+    r2_client = object()
+    monkeypatch.setattr(bootstrap_module, "R2Client", lambda _settings: r2_client)
     monkeypatch.setattr(bootstrap_module, "R2PhotoStorage", lambda _client: object())
     monkeypatch.setattr(bootstrap_module, "R2MetadataRepository", _FakeRepository)
     monkeypatch.setattr(
@@ -44,6 +45,7 @@ def test_bootstrap_injects_settings_and_services(monkeypatch: pytest.MonkeyPatch
     asyncio.run(bootstrap_module.bootstrap(settings, state))
 
     assert state.settings is settings
+    assert state.r2_client is r2_client
     assert isinstance(state.photo_service, PhotoService)
     assert isinstance(state.album_service, AlbumService)
     assert isinstance(state.auth_service, AuthService)

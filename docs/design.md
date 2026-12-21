@@ -53,7 +53,7 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 照片信息编辑：单选「编辑信息」支持碎碎念、心情与地点（M18 初版文案为备注/标签，M20 统一改名）；多选保留「批量改地点」并新增「收藏所选 / 取消收藏」；照片卡片与灯箱提供收藏切换。
 - 收藏优先：欢迎开屏、地点封面、图钉/聚合缩略图、单地点明信片回放优先展示收藏照片；「全部回忆」与主照片列表仍按 `created_at` 升序。
 - 品牌图标：登录页与顶栏标题使用 `/icons/icon-192.png`，不再使用猪 emoji。
-- 桌面宠物：登录后桌面端显示单只桌宠（默认 `static/mascots/IMG_3975.gif` 小摩托），自由漫游、移动方向翻转、点击随机台词/表情动作/爱心、可拖拽换位置；不提供切换/重新放置/隐藏控件；窄屏或触屏设备自动隐藏；页面不可见时暂停漫游；`prefers-reduced-motion` 时停止漫游和 GIF 切换，仅保留点击台词。
+- 桌面宠物：登录后桌面端显示单只桌宠（默认 `static/mascots/IMG_3975.gif` 小摩托），自由漫游、移动方向翻转、点击随机台词/表情动作/爱心、可拖拽换位置；空闲 5 秒未点击时自动切换到新的 GIF 并短暂显示台词/爱心，新 GIF 保持到下一次 5 秒切换（点击仍按反应 GIF 约 1.9 秒后回到基础 GIF），点击或拖拽会重置空闲计时；点击瞬间若处于漫游动画中会冻结在当前视觉位置、不会跳到原漫游目的地，点击后等待反应结束（约 1.9 秒）再开始下一次漫游；不提供切换/重新放置/隐藏控件；窄屏或触屏设备自动隐藏；页面不可见时暂停漫游和自动互动；`prefers-reduced-motion` 时停止漫游、GIF 切换与自动互动，仅保留点击台词。
 - 桌宠与开屏所需的 GIF 资源统一放在 `static/mascots/`，由 Worker 白名单放行 `/mascots/`。
 
 **M19 首屏预取与即时交互**：
@@ -75,6 +75,25 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 照片卡片在碎碎念下方显示心情：小号心情表情（22px，移动端 20px）+ 心情文字；自定义心情使用自定义表情，旧照片多标签展示首个标签；编辑保存时局部更新。卡片主图样式限定为 `.photo-media-image`，避免 `img { width:100% }` 影响心情图标。
 - 修复编辑弹窗内 `#location-search-results` 被 flex 压缩到不可见：为 `.location-modal-card .modal-body > *` 设置 `flex-shrink: 0`，由弹窗 body 统一滚动，候选列表保持完整高度。
 - 收藏心形不再使用 Unicode `♥/♡`，改用内联 SVG + `currentColor`，避免 iOS 将其替换为红色 Emoji 导致 CSS 颜色失效。
+
+**M24 回到顶部按钮（Issue #37）**：
+- 页面滚动超过 420px 后显示悬浮「回到顶部」按钮，靠近顶部时隐藏；原生 `<button>` + `aria-label`，支持键盘操作与 `prefers-reduced-motion`（减少动态效果时直接跳转）。
+- 桌面端固定左下角，避开桌宠默认右下角位置；移动端（≤640px）固定右下角，适配 `env(safe-area-inset-*)`，整理模式底部选择栏可见时自动上移到选择栏上方。
+- 使用 `requestAnimationFrame` 合并滚动事件；登录/开屏切换、退出登录时同步隐藏按钮。
+
+**M11 阶段 1 上传进度与阶段反馈（Issue #8）**：
+- 保留现有批次上传流程（最多 20 个 / 80MB，批次内并发、批次间串行），R2 PUT 改为 `XMLHttpRequest` 以通过 `xhr.upload.onprogress` 获取真实上传字节进度。
+- 上传面板展示总体进度条（已上传字节 / 总字节、百分比、已完成 / 总文件数）、阶段提示（准备 / 上传 / 保存）和单文件状态（等待、上传中 x%、已上传等待保存、保存中、已完成、失败）。
+- 进度条使用 `role="progressbar"` 与 `aria-valuenow` / `aria-valuetext`；关闭面板或重新选择文件时清理进度状态；不涉及后端 API、重试队列、分片或转换状态轮询（由 Issue #8 后续阶段处理）。
+
+**M26 隐藏照片（Issue #38）**：
+- `Photo.hidden: bool = False`（兼容旧索引缺省未隐藏）；隐藏不删除原图与元数据；`SearchQuery.hidden` 默认 `false` 只返回未隐藏照片，`hidden=true` 只返回隐藏照片；`/api/places` 分组统计与封面默认排除隐藏照片；`GET /api/photos/{id}` 仍可直接访问隐藏照片；`PATCH /api/photos/{id}` 与 `PATCH /api/photos/batch` 支持 `hidden`。
+- 前端足迹卡片新增「隐藏照片 / 返回正常照片」入口：隐藏视图按当前地点/全部回忆筛选并分页展示隐藏照片（卡片显示虚线边框与「显示」按钮）；单张可通过卡片或灯箱按钮隐藏/取消隐藏；多选工具栏「隐藏所选 / 取消隐藏」支持批量切换；隐藏或取消隐藏后刷新当前页与地点汇总。
+
+**M25 统一批量编辑与上传元数据（Issue #36）**：
+- 新增 `PATCH /api/photos/batch` 统一批量部分更新接口，支持碎碎念/心情/地点/收藏，字段省略=不修改、空值=清空、非空=设置；一次锁内原子保存索引，失败回滚；旧的 `batch-location` / `batch-favorite` 暂时保留兼容。
+- 前端多选编辑弹窗对碎碎念/心情/地点提供「不修改 / 清空 / 设置」三态单选，默认不修改；单张编辑保持既有行为；批量收藏切换到统一接口。
+- 上传面板不新增地点字段，继续由 EXIF/GPS 自动回填；地址/地点字段与 iPhone 地址提取专题见 Issue #46。
 
 **暂不做**：多用户系统、公开分享、相册分组、通用批量导入 UI、拍摄时间字段与前端时间交互（Issue #24）、真实流式上传。
 
@@ -241,6 +260,7 @@ piggyVoyager/
 | `tags` | `list[str]` | 否 | 心情标签列表（界面单选，保留旧多标签数据兼容），默认 `[]` |
 | `caption` | `str` | 否 | 碎碎念/说明（界面文案为「碎碎念」），默认 `""` |
 | `favorite` | `bool` | 否 | 是否收藏，默认 `false`；旧索引缺省自动为未收藏 |
+| `hidden` | `bool` | 否 | 是否隐藏，默认 `false`；旧索引缺省自动为未隐藏；隐藏不删除原图与元数据 |
 | `created_at` | `AwareDatetime` | 是 | 上传/入库时间（UTC，必须带时区）；全站统一作为照片时间戳 |
 | `updated_at` | `AwareDatetime` | 是 | 最后修改时间（必须带时区） |
 | `source_format` | `ImageFormat \| None` | 否 | 原始上传格式（`jpeg/png/webp/cr2/heif`）；旧记录为 `None` |
@@ -369,7 +389,7 @@ piggyVoyager/
 
 | 方法 | 路径 | 需认证 | 说明 |
 |------|------|--------|------|
-| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`favorite`（`true`/`false`，按收藏过滤）、`limit`（默认 100）、`offset`（默认 0）；按 `created_at`（上传时间）升序返回，每项包含 `favorite`/`geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`） |
+| GET | `/api/photos` | 是 | 列表/搜索；查询参数：`keyword`、`location`、`location_exact`（`true` 时按规范化地点文本忽略大小写精确匹配，默认 `false` 为子串匹配）、`unplaced`、`start`/`end`（ISO8601 带时区 datetime）、`format`（`jpeg/png/webp/cr2/heif`，匹配 `source_format`）、`favorite`（`true`/`false`，按收藏过滤）、`hidden`（默认 `false` 只返回未隐藏照片；`true` 只返回隐藏照片）、`limit`（默认 100）、`offset`（默认 0）；响应头 `X-Total-Count` 返回过滤后的照片总数，响应体 `{"data": [...]}`；按 `created_at`（上传时间）升序返回，每项包含 `favorite`/`hidden`/`geo`/`location`/`location_source` 并附加 `thumb_url`/`display_url`（presigned GET URL 或 `null`）；`/api/places` 统计与封面默认排除隐藏照片，`GET /api/photos/{id}` 仍可直接访问隐藏照片 |
 | GET | `/api/photos/{id}` | 是 | 单条元数据（含 `thumb_url`/`display_url`）；不存在返回 404 |
 | GET | `/api/photos/{id}/content` | 是 | 兼容取图：二进制流式返回并透传 `Content-Type`；`variant=original`（默认）\| `thumb` \| `webp` \| `jpeg`；对应版本不存在返回 404 |
 | POST | `/api/photos/presign` | 是 | 直传准备：JSON `{"files": [{"index", "filename", "size"}, ...]}`；校验扩展名/大小，返回 `{"data": {"items": [{"index", "filename", "photo_id", "key", "upload_url", "headers", "expires_in"}], "errors": [{"index", "filename", "code", "message"}]}}`；`upload_url` 为绑定 `Content-Type` 的 presigned PUT URL |
@@ -380,9 +400,10 @@ piggyVoyager/
 | POST | `/api/photos/batch-delete` | 是 | 批量删除，JSON `{"ids": ["uuid", ...]}`；返回 `{"data": {"deleted": ["uuid", ...], "missing": ["uuid", ...]}}` |
 | POST | `/api/photos/download-links` | 是 | 直连下载链接：JSON `{"ids": ["uuid", ...], "formats": ["original" \| "webp" \| "jpeg"]}`（默认 `["original"]`，可多选）；每张照片按所选格式生成条目，同图同 key 去重，非 CR2 的 `jpeg` 或缺失的 `webp` 回退原图；返回 `{"data": {"files": [{"filename", "url"}]}}`（presigned GET URL）；无有效照片返回 404 |
 | POST | `/api/photos/download` | 是 | 兼容保留的后端流式 ZIP 接口：JSON `{"ids": [...], "format": "original" \| "webp" \| "jpeg"}`，返回 `application/zip` |
-| PATCH | `/api/photos/{id}` | 是 | 单张部分更新：JSON 可包含 `location`/`geo`/`source`、`caption`、`tags`、`favorite`；省略字段保持不变；`location` 与 `geo` 同时为空时清空地点/坐标/来源，否则必须指定 `source`；`caption` 最长 500 字符，`tags` 自动裁剪去重；返回更新后的 Photo（含 URL）；不存在返回 404 |
-| PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张地点；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
-| PATCH | `/api/photos/batch-favorite` | 是 | 批量收藏或取消收藏：JSON `{"ids": [...], "favorite": true \| false}`；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
+| PATCH | `/api/photos/{id}` | 是 | 单张部分更新：JSON 可包含 `location`/`geo`/`source`、`caption`、`tags`、`favorite`、`hidden`；省略字段保持不变；`location` 与 `geo` 同时为空时清空地点/坐标/来源，否则必须指定 `source`；`caption` 最长 500 字符，`tags` 自动裁剪去重；返回更新后的 Photo（含 URL）；不存在返回 404 |
+| PATCH | `/api/photos/batch` | 是 | 统一批量部分更新：JSON `{"ids": [...], "caption"?, "tags"?, "favorite"?, "hidden"?, "location"?, "geo"?, "source"?}`；省略字段保持不变；`caption: ""/null` 清空、`tags: []/null` 清空，地点字段同时为空时清空地点/坐标/来源，否则必须提供 `source`；一次锁内原子保存索引，失败回滚；返回 `{"data": {"updated": [...], "missing": [...]}}`；`ids` 去重且不可为空 |
+| PATCH | `/api/photos/batch-location` | 是 | 批量统一更新地点（兼容保留）：JSON `{"ids": [...], "location": ..., "geo": ..., "source": ...}`，字段语义同单张地点；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
+| PATCH | `/api/photos/batch-favorite` | 是 | 批量收藏或取消收藏（兼容保留）：JSON `{"ids": [...], "favorite": true \| false}`；`ids` 不可为空；返回 `{"data": {"updated": [...], "missing": [...]}}` |
 
 ### 9.3 响应与错误格式
 
@@ -517,7 +538,118 @@ piggyVoyager/
 
 ---
 
-## 13. 相关文档
+## 13. 照片浏览体验与性能优化方案（规划中，Issue #39）
+
+> 状态：设计方案已确认；23.1–23.5 均已实施，待提交并部署测试环境验证。原 Issue #32 / #35 / #39 统一由 Issue #39 跟踪；搜索能力调整见 Issue #41。
+> 本节为规划内容，落地时同步更新第 1 节、第 6 节、第 7 节、第 9 节及相关历史描述。
+
+### 13.1 背景与目标
+
+线上 1200+ 张照片场景暴露出的问题：
+
+- `GET /api/photos?limit=101` 需要顺序生成 202 个 presigned GET URL，当前每次调用都新建 aioboto3 S3 client，线上耗时约 5.3–7.5 秒。
+- 欢迎开屏读取收藏明信片后在不足 3 张时会等待首页 100+ 张照片请求，叠加 7 秒超时后明信片区域为空。
+- 全部回忆回放会循环拉取全部分页，单地点回放固定截断 12 张；右侧明信片每次切换都直接请求新的 `display_url`，缺少稳定缓存。
+- 照片列表每页 100 张，图片加载压力大；足迹总览与照片管理区混在同一页面，选中状态互相独立导致错位。
+
+目标：明确两个页签的职责、给照片列表加分页、让开屏明信片与首页大列表解耦、给足迹总览加懒加载与预取，并通过后端单例客户端 + presigned URL 缓存 + 浏览器缓存降低重复签名和图片请求成本。
+
+### 13.2 前端信息架构与选择模型
+
+- 默认页签为「足迹总览」：只展示统计、地图、全部足迹列表、右侧明信片轮播/详情；不显示照片管理区（照片网格、整理工具栏、分页等）。初始进入总览时只加载地点汇总和总览数据，不预先加载照片列表。
+- 第二个页签改名为「足迹卡片」：
+  - 提供明确的「全部回忆」选择项和各地点卡片；
+  - 点击地点/「全部回忆」即选中对应目标，不再通过再次点击已选地点回到全部回忆；
+  - 下方展示对应照片列表，支持查看、编辑、整理、批量操作、下载、删除和分页。
+- 两个页签共享同一个选中目标（「全部回忆」或某个地点）：
+  - 足迹总览中的选择带入足迹卡片，切换后直接展示同一目标的照片；如果当前卡片列表已经是该目标且仍然有效，复用已有列表，不重复请求；
+  - 足迹卡片中的选择同步更新足迹总览，切回总览时直接显示对应地点/全部回忆和轮播；
+  - 总览右侧「查看这 X 张照片」按钮只负责切换到足迹卡片并定位到照片区，不再单独维护一套桥接状态；
+  - 「未标记地点」只在足迹卡片中可选；在该状态下切到足迹总览时回落到「全部回忆」。
+- 上传面板移出照片管理区，两个页签都能从顶部「上传照片」打开；上传完成后刷新地点与总览，若当前在足迹卡片再刷新当前照片列表。
+- 移除顶部「查看全部足迹」按钮，统一由足迹卡片的「全部回忆」承担。
+- 本阶段隐藏顶部搜索框和搜索按钮并停用前端搜索触发逻辑；后端搜索接口与参数保留，搜索入口、范围和交互由 Issue #41 统一设计。
+- 照片转换中轮询仅在足迹卡片可见时刷新照片列表；切到总览后不继续刷新隐藏的照片列表。
+
+### 13.3 后端 presigned URL 与三层缓存
+
+有效期与缓存分为三层：
+
+| 层 | 设计 |
+|---|---|
+| R2 签名有效期 | 保持现有 `presigned_url_expires_seconds=3600` 秒（1 小时） |
+| 后端 presigned URL 缓存 | `R2Client` 内存 LRU，默认 `presigned_url_cache_ttl_seconds=1800` 秒、最多 `presigned_url_cache_max_entries=4096` 条；key 为 `(r2_key, expires_in)` |
+| 浏览器缓存 | presigned GET 附带 `ResponseCacheControl="private, max-age=<cache_ttl>"`，`private` 避免共享缓存，`max-age` 不超过缓存窗口并为签名到期留安全余量 |
+
+实现要点：
+
+- `R2Client` 懒加载并复用同一个 aioboto3 S3 client；首次创建加锁，`put` / `delete` / `head` / `get_prefix` / `get` / `get_stream` / `presign_get` / `presign_put` 复用该 client；`get_stream` 结束时只关闭响应 body，不关闭共享 client。
+- `bootstrap` 把 `r2_client` 挂到 `app.state`，`main.py` lifespan 关闭时调用 `await r2_client.close()`。
+- 缓存窗口按 `min(cache_ttl, expires_in - margin)` 计算，`margin=min(300, expires_in // 4)`；例如 `expires_in=3600` 时缓存 1800 秒、`ResponseCacheControl="private, max-age=1800"`。缓存过期条目按需清除，超出上限按 LRU 淘汰。presigned PUT 不缓存。
+- 新增配置项使用 Pydantic Settings 默认值，不新增 Worker Secret；默认值在容器内直接生效。
+- 预期效果：同一批照片在缓存窗口内返回稳定 URL，浏览器直接复用已下载的图片；后端重复请求不再重复签名。本地基准中共享 client 生成 200 个 presign 约 0.25 秒，单次新建 client 约 1.56 秒。
+
+### 13.4 API 契约变更（规划）
+
+- `GET /api/photos` 新增可选查询参数 `location_exact: bool = false`：
+  - `false` / 省略：保持现有地点子串匹配（大小写不敏感）；
+  - `true`：按规范化后的地点文本精确匹配（去除首尾空白后忽略大小写），供足迹总览选中地点时精准拉取。
+- `GET /api/photos` 新增响应头 `X-Total-Count`，值为应用全部查询条件后的照片总数；响应体仍为 `{"data": [...]}`，不改变调用方结构。
+- 排序保持 `created_at` 升序；`limit` / `offset` 语义不变。`AlbumService` 增加 `count_photos(query)` 供路由写入总数响应头。
+- 其他 API 契约不变。
+
+### 13.5 照片列表分页（Issue #35）
+
+- 仅作用于「足迹卡片」的照片列表：默认每页 10 张，可选 10 / 20 / 50 张。
+- 前端读取 `X-Total-Count` 计算总页数，渲染紧凑页码（如 `1 … 4 5 [6] 7 8 … 121`），当前页高亮并设置 `aria-current="page"`；保留上一页/下一页和“第 X / Y 页”提示。
+- 只要有照片就显示分页栏；只有 1 页时下拉框仍可用、页码与翻页按钮禁用；没有照片时隐藏。
+- 切换选中目标（全部回忆/地点）、修改每页数量时回到第 1 页并清空选择；转换中轮询刷新时保留当前页、当前每页数量和选择状态。
+- `loadPhotos` 增加请求序号，快速切页时丢弃旧响应，避免旧页面覆盖新页面；删除后的空页回退逻辑保留。
+- 排序继续使用 `created_at` 升序。
+
+### 13.6 欢迎开屏明信片（Issue #32）
+
+- 登录成功后的欢迎开屏不再等待首页照片列表，独立发起小请求：
+  1. `GET /api/photos?favorite=true&limit=3&offset=0`，取可预览照片，最多 3 张；
+  2. 不足 3 张时再请求 `GET /api/photos?limit=6&offset=0`，用未重复的可预览照片补齐。
+- 明信片图片优先 `display_url`，没有时才回退 `thumb_url`；保留图片预加载、7 秒兜底超时、「进入我们的相册」手动按钮和会话恢复跳过欢迎开屏的逻辑。
+- 首页地点/总览加载与开屏并行启动，但开屏不依赖首页照片列表的 Promise。
+
+### 13.7 足迹总览懒加载与预取（Issue #39）
+
+- 轮播间隔保持 3 秒；首屏只加载 5 张明信片，后续每次追加 5 张。
+- 全部回忆：
+  - 按全局 `created_at` 升序通过 `limit=5` + `offset` 分页拉取；
+  - 过滤不可预览照片；若某一小批不足 5 张可预览照片，继续翻下一小批直到凑够或没有更多数据；
+  - 首屏即全局最早的前 5 张可预览照片。
+- 单地点：
+  - 使用 `location_exact=true` 精确匹配地点，避免前缀相同的地点互相干扰；
+  - 保持收藏优先：先按 `favorite=true` 分页加载收藏照片，收藏加载完后再按 `favorite=false` 加载普通照片；
+  - 移除原有 12 张上限，与全部回忆一样按 5 张分批加载直到没有更多数据，地点内按 `created_at` 升序。
+- 预取策略：
+  - 当前幻灯片之后剩余已加载幻灯片不超过 2 张（约 6 秒轮播提前量）时，异步预取下一批 5 张，追加到列表末尾且不重置当前索引；
+  - 预取当前之后 1–2 张的 `display_url`（保留小范围引用，浏览器 HTTP 缓存配合稳定 URL 复用）；
+  - 正常 3 秒自动轮播不应让用户感知翻页等待。
+- 交互与稳定性：
+  - 用户快速连续点击超过已加载范围时，触发加载并短暂显示“加载中…”，加载完成后继续；正常自动播放通过提前预取避免等待；
+  - 切换地点/视图时递增 token 丢弃旧请求结果；
+  - 悬停暂停、聚焦暂停、减少动态效果时暂停自动播放等现有行为保留；
+  - 圆点最多显示 12 个，超过 12 张切换为 `当前 / 已加载总数` 进度文字，追加批次后同步更新；批次加载后同步更新圆点、进度和总数显示；
+  - 切换目标后仍保留当前照片位置（若已在新加载集合中）。
+
+### 13.8 实施拆分与验证
+
+1. **后端 presigned URL 优化**：`R2Client` 单例、LRU、`ResponseCacheControl`、配置、lifespan 关闭与单测。
+2. **欢迎开屏独立请求（#32）**：独立小请求、`display_url`、预加载与超时；Playwright mock 延迟 `/api/photos?limit=101` 验证明信片仍显示。
+3. **前端页签职责拆分 + 隐藏搜索**：改名「足迹卡片」、总览隐藏照片区、共享选中目标、上传面板移出、隐藏搜索入口与触发逻辑、移除顶部「查看全部足迹」。
+4. **照片列表分页（#35）**：后端 `X-Total-Count` + 前端 10/20/50、页码、重置与请求防竞态。
+5. **足迹总览懒加载与预取（#39）**：首屏 5 张、批量 5 张、提前 2 张预取、全部回忆/单地点策略、快速点击加载态与过期请求丢弃。
+
+每一步完成后运行 `ruff`、`mypy`、`pytest`、`node --check`、`npx tsc --noEmit`，并同步更新开发计划与 README；Playwright mock 覆盖开屏延迟、分页、懒加载预取、快速点击和地点切换等场景。
+
+---
+
+## 14. 相关文档
 
 - 开发计划、进度与待办：`docs/development-plan.md`
 - 部署、CI/CD 与运维：`docs/deploy.md`

@@ -125,8 +125,48 @@ def test_list_photos_supports_limit_and_offset(client: TestClient) -> None:
             files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
             data={"caption": f"photo {i}"},
         )
-    page = client.get("/api/photos", params={"limit": 2, "offset": 1}).json()["data"]
+    response = client.get("/api/photos", params={"limit": 2, "offset": 1})
+    assert response.headers["x-total-count"] == "3"
+    page = response.json()["data"]
     assert len(page) == 2
+
+
+def test_list_photos_returns_filtered_total_header(client: TestClient) -> None:
+    _login(client)
+    for name, location in (("a.jpg", "Tokyo"), ("b.jpg", "Tokyo"), ("c.jpg", "Kyoto")):
+        client.post(
+            "/api/photos",
+            files={"file": (name, make_image_bytes(), "image/jpeg")},
+            data={"location": location},
+        )
+
+    response = client.get("/api/photos", params={"location": "Tokyo", "limit": 1, "offset": 0})
+    assert response.headers["x-total-count"] == "2"
+    assert len(response.json()["data"]) == 1
+
+    empty = client.get("/api/photos", params={"location": "nowhere"})
+    assert empty.headers["x-total-count"] == "0"
+    assert empty.json()["data"] == []
+
+
+def test_list_photos_supports_exact_location_filter(client: TestClient) -> None:
+    _login(client)
+    for name, location in (("a.jpg", "Tokyo"), ("b.jpg", "Tokyo Tower")):
+        client.post(
+            "/api/photos",
+            files={"file": (name, make_image_bytes(), "image/jpeg")},
+            data={"location": location},
+        )
+
+    exact = client.get(
+        "/api/photos",
+        params={"location": "tokyo", "location_exact": "true"},
+    )
+    assert exact.headers["x-total-count"] == "1"
+    assert [photo["location"] for photo in exact.json()["data"]] == ["Tokyo"]
+
+    substring = client.get("/api/photos", params={"location": "tokyo"})
+    assert substring.headers["x-total-count"] == "2"
 
 
 def test_batch_upload_returns_partial_results(client: TestClient) -> None:
@@ -377,6 +417,110 @@ def test_batch_favorite_and_favorite_filter(client: TestClient) -> None:
     favorite_only = client.get("/api/photos", params={"favorite": "true"}).json()["data"]
     assert sorted(photo["id"] for photo in favorite_only) == sorted(ids)
     assert client.get("/api/photos", params={"favorite": "false"}).json()["data"] == []
+
+
+def test_batch_patch_photo_metadata(client: TestClient) -> None:
+    _login(client)
+    ids = []
+    for i in range(2):
+        upload = client.post(
+            "/api/photos",
+            files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
+            data={"location": "Tokyo", "tags": "old", "caption": f"old {i}"},
+        )
+        ids.append(upload.json()["data"]["id"])
+    missing_id = "12345678-1234-5678-1234-567812345678"
+
+    resp = client.patch(
+        "/api/photos/batch",
+        json={
+            "ids": [*ids, missing_id],
+            "caption": "  新碎碎念  ",
+            "tags": ["开心", " 开心 ", ""],
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert sorted(data["updated"]) == sorted(ids)
+    assert data["missing"] == [missing_id]
+    listing = client.get("/api/photos").json()["data"]
+    assert all(photo["caption"] == "新碎碎念" for photo in listing)
+    assert all(photo["tags"] == ["开心"] for photo in listing)
+    assert all(photo["location"] == "Tokyo" for photo in listing)
+
+    cleared = client.patch(
+        "/api/photos/batch",
+        json={"ids": ids, "caption": None, "tags": [], "location": None, "geo": None},
+    )
+    assert cleared.status_code == 200
+    listing = client.get("/api/photos").json()["data"]
+    assert all(photo["caption"] == "" for photo in listing)
+    assert all(photo["tags"] == [] for photo in listing)
+    assert all(photo["location"] is None for photo in listing)
+    assert all(photo["location_source"] is None for photo in listing)
+
+    favorite = client.patch(
+        "/api/photos/batch",
+        json={"ids": ids, "favorite": False},
+    )
+    assert favorite.status_code == 200
+    assert all(photo["favorite"] is False for photo in client.get("/api/photos").json()["data"])
+
+
+def test_hidden_photo_filters_and_batch_toggle(client: TestClient) -> None:
+    _login(client)
+    ids = []
+    for i in range(2):
+        upload = client.post(
+            "/api/photos",
+            files={"file": (f"{i}.jpg", make_image_bytes(), "image/jpeg")},
+            data={"location": "Tokyo"},
+        )
+        ids.append(upload.json()["data"]["id"])
+
+    hidden = client.patch("/api/photos/batch", json={"ids": [ids[0]], "hidden": True})
+    assert hidden.status_code == 200
+    assert hidden.json()["data"]["updated"] == [ids[0]]
+
+    visible_list = client.get("/api/photos")
+    assert visible_list.headers["x-total-count"] == "1"
+    assert [photo["id"] for photo in visible_list.json()["data"]] == [ids[1]]
+
+    hidden_list = client.get("/api/photos", params={"hidden": "true"})
+    assert hidden_list.headers["x-total-count"] == "1"
+    assert [photo["id"] for photo in hidden_list.json()["data"]] == [ids[0]]
+
+    places = client.get("/api/places").json()["data"]["places"]
+    assert places[0]["photo_count"] == 1
+
+    direct = client.get(f"/api/photos/{ids[0]}")
+    assert direct.status_code == 200
+    assert direct.json()["data"]["hidden"] is True
+
+    restored = client.patch(f"/api/photos/{ids[0]}", json={"hidden": False})
+    assert restored.status_code == 200
+    assert restored.json()["data"]["hidden"] is False
+    assert client.get("/api/photos").headers["x-total-count"] == "2"
+
+
+def test_batch_patch_photo_metadata_validation(client: TestClient) -> None:
+    _login(client)
+    upload = client.post(
+        "/api/photos",
+        files={"file": ("a.jpg", make_image_bytes(), "image/jpeg")},
+        data={"location": "Tokyo"},
+    )
+    photo_id = upload.json()["data"]["id"]
+
+    empty = client.patch("/api/photos/batch", json={"ids": [photo_id]})
+    assert empty.status_code == 422
+
+    invalid = client.patch(
+        "/api/photos/batch",
+        json={"ids": [photo_id], "location": "Kyoto"},
+    )
+    assert invalid.status_code == 422
+    assert client.get(f"/api/photos/{photo_id}").json()["data"]["location"] == "Tokyo"
 
 
 def test_patch_photo_location_requires_source(client: TestClient) -> None:

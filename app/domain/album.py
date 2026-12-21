@@ -36,13 +36,15 @@ class Album:
         if query.keyword:
             results = [p for p in results if _matches_keyword(p, query.keyword)]
         if query.location:
-            results = [p for p in results if _matches_location(p, query.location)]
+            matcher = _matches_exact_location if query.location_exact else _matches_location
+            results = [p for p in results if matcher(p, query.location)]
         if query.unplaced:
             results = [p for p in results if not _normalized_location(p.location)]
         if query.source_format is not None:
             results = [p for p in results if p.source_format == query.source_format]
         if query.favorite is not None:
             results = [p for p in results if p.favorite == query.favorite]
+        results = [p for p in results if p.hidden == query.hidden]
         if query.start is not None or query.end is not None:
             results = [p for p in results if _in_time_range(p, query)]
         return results
@@ -51,6 +53,8 @@ class Album:
         """Group photos by normalized location and order recent places first."""
         groups: dict[str | None, list[Photo]] = {}
         for photo in self._photos.values():
+            if photo.hidden:
+                continue
             key = _normalized_location(photo.location)
             groups.setdefault(key, []).append(photo)
         summaries = [_build_place_summary(location, photos) for location, photos in groups.items()]
@@ -115,6 +119,14 @@ def _matches_location(photo: Photo, location: str) -> bool:
     if photo.location is None:
         return False
     return location.lower() in photo.location.lower()
+
+
+def _matches_exact_location(photo: Photo, location: str) -> bool:
+    photo_location = _normalized_location(photo.location)
+    query_location = _normalized_location(location)
+    if photo_location is None or query_location is None:
+        return False
+    return photo_location.lower() == query_location.lower()
 
 
 def _in_time_range(photo: Photo, query: SearchQuery) -> bool:

@@ -193,6 +193,60 @@ def test_update_photo_rejects_location_without_source() -> None:
         )
 
 
+def test_update_photos_updates_batch_atomically_once() -> None:
+    service, client = _service()
+    first = asyncio.run(
+        service.upload(
+            make_image_bytes(),
+            "a.jpg",
+            location="Tokyo",
+            tags=["old"],
+            caption="old",
+        )
+    )
+    second = asyncio.run(
+        service.upload(
+            make_image_bytes(),
+            "b.jpg",
+            location="Tokyo",
+            tags=["old"],
+            caption="old",
+        )
+    )
+    client.puts.clear()
+    updated, missing = asyncio.run(
+        service.update_photos(
+            [first.id, second.id, first.id, _MISSING_ID],
+            PhotoUpdate(caption="  new  ", tags=[" happy ", "happy", ""], favorite=True),
+        )
+    )
+    assert [photo.id for photo in updated] == [first.id, second.id]
+    assert missing == [_MISSING_ID]
+    for photo in (service.get(first.id), service.get(second.id)):
+        assert photo is not None
+        assert photo.caption == "new"
+        assert photo.tags == ["happy"]
+        assert photo.favorite is True
+        assert photo.location == "Tokyo"
+    assert len(client.puts) == 1
+
+
+def test_update_photos_toggles_hidden_atomically() -> None:
+    service, _ = _service()
+    first = asyncio.run(service.upload(make_image_bytes(), "a.jpg"))
+    second = asyncio.run(service.upload(make_image_bytes(), "b.jpg"))
+    updated, missing = asyncio.run(
+        service.update_photos([first.id, second.id], PhotoUpdate(hidden=True))
+    )
+    assert [photo.id for photo in updated] == [first.id, second.id]
+    assert missing == []
+    assert service.get(first.id).hidden is True
+    assert service.get(second.id).hidden is True
+    updated, _ = asyncio.run(service.update_photos([first.id], PhotoUpdate(hidden=False)))
+    assert updated[0].hidden is False
+    assert service.get(second.id).hidden is True
+
+
 def test_update_favorites_updates_multiple_photos() -> None:
     service, _ = _service()
     first = asyncio.run(service.upload(make_image_bytes(), "a.jpg"))

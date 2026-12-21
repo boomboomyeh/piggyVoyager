@@ -83,6 +83,34 @@ def test_search_location_excludes_none() -> None:
     assert [p.location for p in results] == ["Tokyo", "Kyoto"]
 
 
+def test_search_location_exact_matches_normalized_location() -> None:
+    album = Album(
+        [
+            _photo(location="Tokyo"),
+            _photo(location="Tokyo Tower"),
+            _photo(location=" tokyo "),
+            _photo(location=None),
+        ]
+    )
+    results = album.search(SearchQuery(location="Tokyo", location_exact=True))
+    assert [photo.location for photo in results] == ["Tokyo", " tokyo "]
+    substring = album.search(SearchQuery(location="Tokyo"))
+    assert len(substring) == 3
+
+
+def test_hidden_photos_excluded_from_default_search_and_places() -> None:
+    visible = _photo(location="Tokyo", filename="visible.jpg")
+    hidden = _photo(location="Tokyo", filename="hidden.jpg").model_copy(update={"hidden": True})
+    album = Album([visible, hidden])
+    assert [photo.filename for photo in album.search(SearchQuery())] == ["visible.jpg"]
+    assert [photo.filename for photo in album.search(SearchQuery(hidden=True))] == ["hidden.jpg"]
+    places = album.place_summaries()
+    assert len(places) == 1
+    assert places[0].photo_count == 1
+    assert places[0].cover is not None
+    assert places[0].cover.filename == "visible.jpg"
+
+
 def test_search_time_range_uses_created_at() -> None:
     album = Album(
         [
