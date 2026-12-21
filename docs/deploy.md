@@ -39,6 +39,7 @@ Cloudflare R2（S3 兼容）
 要点：
 
 - **容器不直接暴露**：请求先到 Worker，再经 Durable Object 路由到容器
+- **环境变量同步**：Worker 每次请求通过 DO RPC 把当前 `envVars` 与 SHA-256 指纹同步给 `PiggyVoyagerContainer`；指纹变化时销毁旧容器并以最新环境变量重启
 - **非 root 运行**：容器内以 `appuser`（UID 10001）运行，镜像只安装 `requirements.txt` 运行时依赖
 - **单实例约束**：元数据索引 `index.json` 启动时载入内存，`max_instances = 1`，多实例会读到过期数据并互相覆盖
 - **无状态容器**：照片与元数据都在各自环境的 R2 桶；容器本地磁盘是临时的
@@ -290,14 +291,14 @@ npx wrangler deploy --env test --dry-run
 
 1. 访问 https://piggyvoyager.app 与 https://test.piggyvoyager.app，返回 200
 2. 用对应环境 `AUTH_PASSWORD` 登录；配置了 TOTP 时输入验证器当前 6 位验证码
-3. 上传：点击「上传照片」打开上传面板，确认格式说明、已选照片摘要、标签/备注与 GPS 提示正常；上传中按钮禁用并显示批次进度，完成后 toast 提示且列表/足迹刷新；iPhone 上确认可从相册选择 HEIC/HEIF 照片（`accept` 包含 `image/heic`、`image/heif`）
+3. 上传：点击「上传照片」打开上传面板，确认格式说明、已选照片摘要、碎碎念/心情与 GPS 提示正常；上传中按钮禁用并显示批次进度，完成后 toast 提示且列表/足迹刷新；iPhone 上确认可从相册选择 HEIC/HEIF 照片（`accept` 包含 `image/heic`、`image/heif`）
 4. 浏览：默认进入「足迹总览」（切换顺序为 `足迹总览 | 卡片`），展示地点/照片/时间跨度/未标记统计、明信片照片图钉与全部足迹列表；缩放地图时相近地点会聚合/拆分（聚合数字为地点数量），图钉尺寸随比例尺变化，点击聚合可放大拆分；选中足迹后明信片详情缓慢回放并同步高亮，「查看这 N 张照片」能切回卡片并筛选照片流；地图不可用时显示列表兜底。照片卡片默认只显示缩略图、地点、日期与备注，不显示勾选框或下载格式；点击缩略图打开灯箱加载浏览图 WebP，桌面方向键/手机左右滑动可切换照片，关闭后焦点回到原缩略图
 5. 整理模式：点击「整理照片」后才显示勾选框、卡片「改地点/删除」与选择栏（手机端固定底部并避开安全区）；退出整理模式后清空选择并恢复干净照片流
 6. 下载：在整理模式勾选照片 →「下载所选」打开下载弹窗，确认主页面没有常驻格式选择；弹窗内可多选原图 / WebP 浏览图 / 标准 JPEG 并显示用途与回退说明，下载时显示进度且禁止关闭，完成后 toast 提示并生成 ZIP；检查 ZIP 内容、文件名去重与缺失版本回退原图；检查 Network 面板中图片与下载请求直连 `r2.cloudflarestorage.com`
 7. 登录测试环境：输入口令后应出现 6 位验证码输入框；输入验证器当前验证码后进入相册；错误验证码提示失败，重复使用同一时间片应被拒绝
 8. 访问 `/docs`、`/redoc`、`/openapi.json`、`/key.json`、`/.git/config`，确认均返回 404（扫描路径由 Worker 直接拦截）
 9. 编辑地点（桌面与手机）：桌面端弹窗内容区独立滚动、底部操作栏固定；手机端为底部抽屉，操作栏固定在底部且不被 Home Indicator 遮挡；地图可加载、点击/拖拽选点可回填地址，地图不可用时降级为手动文本/经纬度输入；保存后 toast 提示且刷新页面地点仍保留
-10. 用关键词搜索地点/备注/标签确认命中；测试单个/批量删除与「清除地点」
+10. 用关键词搜索地点/碎碎念/心情确认命中；测试单个/批量删除与「清除地点」
 11. 上传带 EXIF GPS 的 JPEG/HEIC，等待转换完成后确认自动获得坐标/地点
 12. 无痕窗口访问 `/api/photos`、`/api/session`、`/api/config`、`/api/geo/search`，确认返回 401
 13. 确认测试环境上传的照片不会出现在生产环境（桶隔离）
@@ -358,7 +359,7 @@ npx wrangler dev --env test
 |------|------|
 | 容器启动失败 / R2 连接错误 | 检查对应环境 `vars` 与 7 个 Secret 是否齐全；R2 Token 是否有对应桶读写权限 |
 | 部署报缺少 Secret | `npx wrangler secret list --env <env>` 确认 7 个名称都在；重新 `secret put --env <env>` |
-| 登录后仍只有口令输入、没有 TOTP 步骤 | 检查 `TOTP_SECRET` 是否配置且已生效：查看容器启动日志 `totp_enabled=True`；确认 `src/index.ts` 已转发 `TOTP_SECRET`；更新 Secret 后部署新 Worker 版本，首次请求会自动检测环境指纹变化并重启容器 |
+| 登录后仍只有口令输入、没有 TOTP 步骤 | 检查 `TOTP_SECRET` 是否配置且已生效：查看容器启动日志 `totp_enabled=True`；确认 `src/index.ts` 已转发 `TOTP_SECRET`；更新 Secret 后的下一次请求会自动同步环境变量指纹并重启容器，可检查 Worker 日志中的 `env changed; restarting container` |
 | TOTP 验证码始终错误 | 确认验证器使用 30 秒、6 位、SHA1 和同一 Base32 Secret；确认手机时间自动同步；确认测试/生产 Secret 未混用；同一时间片验证码不可重复使用，需等下一个 30 秒 |
 | 列表偶发不一致/数据丢失 | 确认 `max_instances` 仍为 `1`；确认没有旧 Worker 指向同一 R2 桶 |
 | 登录后 Cookie 未生效 | 线上 `COOKIE_SECURE=true` 且必须走 HTTPS；检查浏览器是否拦截 Cookie |
@@ -368,6 +369,7 @@ npx wrangler dev --env test
 | 上传后 confirm 报「文件内容与扩展名不匹配」 | 前端上传时须按 presign 返回的 `headers`（`Content-Type`）PUT，且文件实际格式与扩展名一致 |
 | 更新 Secret 后容器内仍读不到新值 | Cloudflare Container 只在启动时读取 `envVars`。Worker 会在后续请求中把最新环境变量及指纹同步给 `PiggyVoyagerContainer`，指纹变化时自动销毁旧容器进程并重启；若仍异常，检查 Worker 日志中的 `env changed; restarting container` 与容器启动日志 |
 | 地图弹窗不显示地图，只有手动输入 | 检查 `/api/config` 是否返回 `google_maps_api_key`、Worker Secret 是否配置；检查 Google Cloud Key 的 Referer 限制是否匹配当前域名、是否启用 Maps JavaScript API；网络无法访问 Google 时自动降级属预期行为 |
+| 地图灰底且 Console 报 `InvalidKey` | 对应环境的 `GOOGLE_MAPS_API_KEY` Secret 与 GCP 中该环境的 Key 字符串不一致；用 GCP 的 `piggyvoyager-maps-web-prod` / `piggyvoyager-maps-web-test` 重新写入对应环境 Secret，下一次请求会自动同步并重启容器 |
 | 地址搜索/逆地理编码无结果 | 检查 `GOOGLE_GEOCODING_API_KEY` 是否配置、是否启用 Geocoding API 且 Key 限制正确；查看容器日志中的 Geocoding 警告（不会打印 Key） |
 | 照片转换后没有自动地点 | 仅 JPEG/HEIC 等 Pillow 可读 EXIF 格式会解析 GPS；CR2 不解析 EXIF GPS；无 GPS 或逆地理编码失败时保留坐标或为空，可在照片上手动「编辑地点」 |
 | 自定义域名无法访问 | 确认域名 Zone 已激活、`routes` 已声明 `custom_domain: true`、部署日志已创建域名 |
