@@ -12,7 +12,7 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`feat/photo-perf-32-35-39`（M23 实施完成，23.1–23.5 已完成，待提交与测试环境验证）
+- 当前开发分支：`fix/39-overview-last-batch`（修复 23.5 总览最后一批不足 5 张时照片未进入轮播）
 - 最近发布：`main` 已发布至 `9f67bce`；PR #23 将 M8–M22 发布生产（2026-12-20），PR #25/#26 与 PR #27/#28 修复容器环境变量同步并支持 Secret 变更后自动重启容器
 - 线上修复（2026-12-20）：生产 `GOOGLE_MAPS_API_KEY` 更新为 GCP 有效 Key，地图恢复正常；Worker 每次请求通过 DO RPC 同步 `envVars` 与指纹，Secret 变更后下一次请求自动重启容器并加载新环境
 - 生产历史数据导入（2026-12-21）：`E:\Photo` 下 1207 张 CR2 已全部串行导入并完成转换，地点全部回填；详见「生产数据导入记录」
@@ -429,6 +429,8 @@
 - **23.4（2026-12-21）**：后端 `AlbumService.count_photos()` 与 `GET /api/photos` 的 `X-Total-Count` 响应头（响应体不变）；前端 `api()` 拆出 `requestApi()` 以读取响应头，照片列表改为 `limit=pageSize`（默认 10，可选 20/50）、`offset=page*pageSize`，不再拉取 `PAGE_SIZE+1` 再前端切片；新增页码区、每页数量选择器、紧凑省略号页码、当前页 `aria-current` 与单页禁用状态，有照片即显示分页栏，切换地点/每页数量回到第 1 页，保留请求 token/选择 key 防竞态与转换中轮询状态；删除导致超页时回退到最后一页；响应头缺失时保留降级翻页判断；补充分页样式与移动端适配；新增/更新后端测试；`ruff`、`ruff format --check`、`mypy`、`pytest`（190 passed）、`node --check static/app.js`、`npx tsc --noEmit` 通过；Playwright mock 验证 25 张照片默认 10 张/3 页、页码切换、地点筛选重置为 2 页、每页 20 张单页显示且下拉可用、390px 无横向溢出。
 
 - **23.5（2026-12-21）**：后端 `SearchQuery.location_exact` 与 `GET /api/photos?location_exact=true` 支持规范化地点精确匹配（忽略大小写，默认保留子串匹配）；前端移除一次性 `fetchOverviewPhotos`，新增 `overviewLoader` 按每批 5 张懒加载：全部回忆按全局 `created_at` 升序分页拉取并循环补足 5 张可预览照片；单地点先按 `favorite=true` 再按 `favorite=false` 加载、带 `location_exact=true`、移除 12 张上限；`pendingPhotos` 队列确保跨批次/收藏普通阶段切换不丢照片；当前幻灯片之后剩余已加载数量 ≤2 时预取下一批（约提前 6 秒），同时预取后续 1–2 张 `display_url`（使用小范围 Image 引用）；支持快速点击超出已加载范围时显示「加载中…」并在加载完成后继续推进、过期 token/loader 校验、追加批次只更新圆点/进度不重设当前图片、空状态/错误占位与切回总览时的已加载缓存复用；`pytest`（192 passed）、`ruff`、`mypy`、`node --check static/app.js`、`npx tsc --noEmit` 通过；Playwright mock 验证全部回忆首批 5 张与提前预取、`display_url` 展示与预取、Tokyo 精确查询收藏优先后加载 13 张超过原 12 张上限并显示进度、快速点击加载占位与完成后继续。
+
+- **23.5 修复（2026-12-21）**：修复 `loadNextOverviewBatch()` 在最后一批不足 5 张时 `exhausted` 提前为 true 导致 `pendingPhotos` 未消费、1 张照片的地点显示「这组照片还没有可预览的图片」的问题；循环改为优先消费 `pendingPhotos`，仅在队列为空时根据 `exhausted` 结束；同时调整 loader 入口判断，允许已 exhausted 但仍有 pending 照片时继续排空队列；Playwright mock 验证 1 张照片地点正常显示 `display_url` 明信片、非 5 倍数批次（11 张）完整加载无丢失；`node --check static/app.js`、`npx tsc --noEmit` 通过。
 
 ### 验收与流程
 
