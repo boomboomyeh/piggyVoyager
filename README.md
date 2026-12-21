@@ -143,4 +143,4 @@ node --check static/zip.js
 
 - 架构与协作准则：见 `.claude/CLAUDE.md`
 - 代码规范：见用户全局 `CLAUDE.md`（类型注解、绝对导入、字典分发等）
-- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M1–M21 已完成并发布生产；容器环境变量同步修复见 PR #25–#28；生产已导入 1207 张历史 CR2；M23 / Issue #39、M24 / Issue #37 已完成并验证；M11 / Issue #8 阶段 1 上传进度已完成并验证；M25 / Issue #36 统一批量编辑与 M26 / Issue #38 隐藏照片实施中；当前开放 Issue #8、#24、#36、#38、#41、#46）
+- 开发进度与待办：见 [docs/development-plan.md](docs/development-plan.md)（M1–M21 已完成并发布生产；容器环境变量同步修复见 PR #25–#28；生产已导入 1207 张历史 CR2；M23 / Issue #39、M24 / Issue #37 已完成并验证；M11 / Issue #8 阶段 1 上传进度已完成并验证；M25 / Issue #36 统一批量编辑与 M26 / Issue #38 隐藏照片已完成并验证，相关 Issue 已关闭；当前开放 Issue #8、#24、#41、#46）
