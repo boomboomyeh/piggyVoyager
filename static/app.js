@@ -59,6 +59,7 @@ const PET_PHRASES = [
   "记得想我哦～",
 ];
 const PET_IDLE_REACT_MS = 5000;
+const PET_REACTION_MS = 1900;
 const PET_HIDDEN_QUERY = "(max-width: 760px), (hover: none) and (pointer: coarse)";
 const LOCATION_SEARCH_DEBOUNCE_MS = 350;
 const LOCATION_SEARCH_MIN_CHARS = 2;
@@ -678,7 +679,7 @@ function reactDesktopPet() {
   clearTimeout(pet.reactionTimer);
   pet.reactionTimer = setTimeout(() => {
     if (pet.active) setPetGif(PET_BASE_GIF);
-  }, 1900);
+  }, PET_REACTION_MS);
   schedulePetAutoReact();
 }
 
@@ -739,11 +740,15 @@ function handlePetPointerDown(event) {
   pet.dragging = true;
   pet.el.setPointerCapture?.(event.pointerId);
   const rect = pet.el.getBoundingClientRect();
+  const pos = clampPetPosition(rect.left, rect.top);
+  pet.x = pos.x;
+  pet.y = pos.y;
   pet.offsetX = event.clientX - rect.left;
   pet.offsetY = event.clientY - rect.top;
   pet.downX = event.clientX;
   pet.downY = event.clientY;
   pet.el.style.transition = "none";
+  pet.el.style.transform = `translate(${pet.x}px, ${pet.y}px)`;
   pet.el.classList.add("dragging");
   clearTimeout(pet.moveTimer);
   pet.moveTimer = null;
@@ -766,8 +771,12 @@ function handlePetPointerUp(event) {
   pet.el.releasePointerCapture?.(event.pointerId);
   pet.el.classList.remove("dragging");
   const moved = Math.hypot(event.clientX - pet.downX, event.clientY - pet.downY);
-  if (moved < 5) reactDesktopPet();
-  schedulePetMove(900);
+  if (moved < 5) {
+    reactDesktopPet();
+    schedulePetMove(PET_REACTION_MS);
+  } else {
+    schedulePetMove(900);
+  }
   schedulePetAutoReact();
 }
 
