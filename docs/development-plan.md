@@ -12,13 +12,13 @@
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`fix/39-overview-last-batch`（修复 23.5 总览最后一批不足 5 张时照片未进入轮播）
+- 当前开发分支：`feat/37-back-to-top`（Issue #37 回到顶部按钮）
 - 最近发布：`main` 已发布至 `9f67bce`；PR #23 将 M8–M22 发布生产（2026-12-20），PR #25/#26 与 PR #27/#28 修复容器环境变量同步并支持 Secret 变更后自动重启容器
 - 线上修复（2026-12-20）：生产 `GOOGLE_MAPS_API_KEY` 更新为 GCP 有效 Key，地图恢复正常；Worker 每次请求通过 DO RPC 同步 `envVars` 与指纹，Secret 变更后下一次请求自动重启容器并加载新环境
 - 生产历史数据导入（2026-12-21）：`E:\Photo` 下 1207 张 CR2 已全部串行导入并完成转换，地点全部回填；详见「生产数据导入记录」
 - 方案设计（2026-12-21）：完成 M23「照片浏览体验与性能优化」设计，合并原 Issue #32/#35/#39 到 Issue #39；搜索相关改动单列专题 Issue #41（本阶段仅隐藏搜索入口）；设计见 `docs/design.md` 第 13 节
-- 实施进度（2026-12-21）：M23.1 后端 presigned URL 单例客户端、LRU 缓存与 `ResponseCacheControl` 已完成；M23.2 欢迎开屏明信片独立小请求已完成；M23.3 前端页签职责拆分、共享选中目标、上传面板移出与隐藏搜索入口已完成；M23.4 照片列表分页（默认 10、可选 20/50、页码与 `X-Total-Count`）已完成；M23.5 足迹总览懒加载、收藏优先、精确地点查询与图片预取已完成，`pytest` 192 passed，Playwright mock 验证通过；下一步提交并部署测试环境验证
-- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）；拍摄时间字段与前端时间交互（Issue #24）；M23 照片浏览体验与性能优化（Issue #39，合并 #32/#35/#39）；搜索专题（Issue #41）
+- 实施进度（2026-12-21）：M23 全部完成（PR #42 与修复 PR #43 合并 `develop` 并完成测试环境验证，Issue #39 已关闭）；当前进行 M24 Issue #37 回到顶部按钮，代码与本地 Playwright 验证已完成，待提交与测试环境验证
+- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）；拍摄时间字段与前端时间交互（Issue #24）；搜索专题（Issue #41）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
 - 生产已验证（2026-12-20/21）：新密码 + TOTP 登录成功；生产地图瓦片正常（Console 无 `InvalidKey`）；1207 张 CR2 上传、转换与地点回填全部成功
 - M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
@@ -57,7 +57,8 @@
 | M19 | 首屏预取与即时交互：开屏/首页数据复用、关键图片预取、收藏与编辑乐观更新 | ✅ 已完成 | 经 PR #20 合并 `develop`（`8dabf02`）；含 19.1–19.3；见「M19」章节 |
 | M20 | 碎碎念、心情与地图搜索联动：字段语义、24 个 SVG 心情单选、搜索自动联想与候选选择 | ✅ 已完成 | 经 PR #20 合并 `develop`（`f3b03a7`）；含 20.1–20.3；见「M20」章节 |
 | M21 | 测试环境反馈修复：搜索候选布局、iOS 收藏心形 SVG、卡片心情展示、焦虑文案 | ✅ 已完成 | PR #21 合并 `develop`（`b3f6a4a`）；心情图标修复 PR #22（`19aa79a`）；随 PR #23 发布生产（2026-12-20）；见「M21」章节 |
-| M23 | 照片浏览体验与性能优化：页签职责拆分、开屏明信片、分页、总览懒加载与 presigned URL 缓存 | 🔄 实施完成，待验证 | 合并 Issue #32/#35/#39 至 Issue #39；搜索专题见 Issue #41；设计见 `docs/design.md` 第 13 节；23.1–23.5 代码与本地验证完成，待提交与测试环境验证 |
+| M23 | 照片浏览体验与性能优化：页签职责拆分、开屏明信片、分页、总览懒加载与 presigned URL 缓存 | ✅ 已完成 | 合并 Issue #32/#35/#39 至 Issue #39；搜索专题见 Issue #41；PR #42/#43 合并 `develop` 并完成测试环境验证；设计见 `docs/design.md` 第 13 节 |
+| M24 | 回到顶部按钮（Issue #37）：滚动阈值显示、平滑/即时滚动、桌宠与移动端选择栏避让 | 🔄 实施中 | 代码与本地 Playwright 验证完成，待提交与测试环境验证 |
 
 > PR #23 标题为「发布 M8–M22 到生产环境」；计划表未单列 M22 章节，发布前的心情图标修复记录在 M21 执行情况中。
 
@@ -437,6 +438,20 @@
 - 每个步骤单独完成并停下确认；完成后运行 `ruff check`、`ruff format --check`、`mypy app main.py`、`pytest -q`、`node --check static/app.js`、`npx tsc --noEmit`。
 - Playwright mock 覆盖：延迟 8 秒的 `/api/photos?limit=101` 下开屏明信片正常显示；分页默认 10/切换 20/50/页码/reset；总览首批 5 张、提前预取、快速点击加载态、地点切换过期请求丢弃。
 - 每步同步更新 `docs/design.md`、`docs/development-plan.md`、`README.md`；测试环境验证后再决定发布生产。
+
+---
+
+## M24 回到顶部按钮（Issue #37，实施中）
+
+| # | 任务 | 状态 | 执行情况 |
+|---|------|------|----------|
+| 24.1 | 回到顶部悬浮按钮：滚动阈值显示、平滑/即时滚动、键盘可访问、桌宠与移动端选择栏/安全区避让 | 🔄 实施完成，待验证 | 代码与本地 Playwright 验证完成；待提交与测试环境验证 |
+
+**执行情况**：
+- `static/index.html` 新增 `#back-to-top` 原生 button（内联向上箭头 SVG + `aria-label="回到顶部"`）。
+- `static/app.js` 新增 `BACK_TO_TOP_THRESHOLD = 420`、`requestAnimationFrame` 节流的滚动监听、`updateBackToTopVisibility()` 与 `scrollPageToTop()`；`prefersReducedMotion()` 下直接跳转，否则平滑滚动；登录/开屏/退出登录时同步隐藏；按钮仅相册页显示。
+- `static/style.css` 桌面端固定左下角（避开桌宠默认右下角，`z-index: 95`），移动端 ≤640px 固定右下角并适配 `env(safe-area-inset-*)`；`body.has-selection-bar` 时上移到整理选择栏上方。
+- 验证：`node --check static/app.js`、`npx tsc --noEmit`、`git diff --check` 通过；Playwright mock 验证顶部隐藏、滚动 500px 显示、点击平滑回顶并隐藏、`prefers-reduced-motion` 下 Enter 直接回顶、桌面端左下角不与桌宠重叠、390px 移动端整理选择栏上方 18px 间距且无横向溢出。
 
 ---
 

@@ -20,6 +20,7 @@ const WELCOME_IMAGE_TIMEOUT_MS = 5000;
 const WELCOME_POSTCARD_LIMIT = 3;
 const WELCOME_FALLBACK_FETCH_LIMIT = 6;
 const SPLASH_EXIT_MS = 260;
+const BACK_TO_TOP_THRESHOLD = 420;
 const PET_SIZE = 92;
 const PET_MARGIN = 16;
 const PET_TOP_MIN = 46;
@@ -178,6 +179,8 @@ let splashAdvance = null;
 let splashHideTimer = null;
 let welcomeSplashTimer = null;
 let welcomeSplashToken = 0;
+let backToTopVisible = false;
+let backToTopFrame = null;
 const desktopPetState = {
   el: $("desktop-pet"),
   image: $("desktop-pet-image"),
@@ -274,6 +277,32 @@ function prefersReducedMotion() {
   return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
+function updateBackToTopVisibility() {
+  const canShow =
+    splashMode === null &&
+    !$("app-view").classList.contains("hidden") &&
+    window.scrollY > BACK_TO_TOP_THRESHOLD;
+  if (canShow === backToTopVisible) return;
+  backToTopVisible = canShow;
+  $("back-to-top").classList.toggle("hidden", !canShow);
+}
+
+function scheduleBackToTopUpdate() {
+  if (backToTopFrame !== null) return;
+  backToTopFrame = requestAnimationFrame(() => {
+    backToTopFrame = null;
+    updateBackToTopVisibility();
+  });
+}
+
+function scrollPageToTop() {
+  if (prefersReducedMotion()) {
+    window.scrollTo(0, 0);
+  } else {
+    window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+  }
+}
+
 function heartIcon(filled) {
   const fill = filled ? "currentColor" : "none";
   return (
@@ -344,6 +373,7 @@ function hideSplash() {
   const screen = $("splash-screen");
   splashMode = null;
   splashAdvance = null;
+  updateBackToTopVisibility();
   if (screen.classList.contains("hidden")) {
     document.body.classList.remove("splash-active");
     return;
@@ -926,6 +956,7 @@ function showLogin() {
   showPasswordStep();
   $("login-view").classList.remove("hidden");
   $("app-view").classList.add("hidden");
+  updateBackToTopVisibility();
 }
 
 function showPasswordStep() {
@@ -954,6 +985,7 @@ function showApp(options = {}) {
   } else if (options.hideSplash !== false) {
     hideSplash();
   }
+  updateBackToTopVisibility();
 }
 
 async function login() {
@@ -3786,6 +3818,8 @@ $("splash-screen").addEventListener("click", () => {
 $("welcome-splash-enter").addEventListener("click", () => {
   if (!$("welcome-splash-enter").disabled) finishWelcomeSplash();
 });
+$("back-to-top").addEventListener("click", scrollPageToTop);
+window.addEventListener("scroll", scheduleBackToTopUpdate, { passive: true });
 document.addEventListener(
   "keydown",
   (event) => {
@@ -3804,4 +3838,5 @@ function initMoodPickers() {
 
 initMoodPickers();
 initDesktopPet();
+updateBackToTopVisibility();
 checkSession();

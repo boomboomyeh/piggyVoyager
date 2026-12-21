@@ -76,6 +76,11 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 修复编辑弹窗内 `#location-search-results` 被 flex 压缩到不可见：为 `.location-modal-card .modal-body > *` 设置 `flex-shrink: 0`，由弹窗 body 统一滚动，候选列表保持完整高度。
 - 收藏心形不再使用 Unicode `♥/♡`，改用内联 SVG + `currentColor`，避免 iOS 将其替换为红色 Emoji 导致 CSS 颜色失效。
 
+**M24 回到顶部按钮（Issue #37）**：
+- 页面滚动超过 420px 后显示悬浮「回到顶部」按钮，靠近顶部时隐藏；原生 `<button>` + `aria-label`，支持键盘操作与 `prefers-reduced-motion`（减少动态效果时直接跳转）。
+- 桌面端固定左下角，避开桌宠默认右下角位置；移动端（≤640px）固定右下角，适配 `env(safe-area-inset-*)`，整理模式底部选择栏可见时自动上移到选择栏上方。
+- 使用 `requestAnimationFrame` 合并滚动事件；登录/开屏切换、退出登录时同步隐藏按钮。
+
 **暂不做**：多用户系统、公开分享、相册分组、通用批量导入 UI、拍摄时间字段与前端时间交互（Issue #24）、真实流式上传。
 
 ---
