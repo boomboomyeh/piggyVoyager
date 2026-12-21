@@ -1443,14 +1443,14 @@ function selectOverviewTarget(place, options = {}) {
 
 async function loadNextOverviewBatch() {
   const loader = overviewLoader;
-  if (!loader || loader.loading || loader.exhausted) return;
+  if (!loader || loader.loading || (loader.exhausted && !loader.pendingPhotos.length)) return;
   const token = overviewDetailToken;
   const firstLoad = !overviewLoadedComplete;
   loader.loading = true;
   let added = 0;
   let failed = false;
   try {
-    while (added < OVERVIEW_BATCH_SIZE && !loader.exhausted && token === overviewDetailToken) {
+    while (added < OVERVIEW_BATCH_SIZE && token === overviewDetailToken) {
       const pendingPhoto = loader.pendingPhotos.shift();
       if (pendingPhoto) {
         if (loader.seenIds.has(pendingPhoto.id)) continue;
@@ -1463,6 +1463,7 @@ async function loadNextOverviewBatch() {
         added += 1;
         continue;
       }
+      if (loader.exhausted) break;
       const params = buildOverviewQueryParams(loader);
       const batch = (await api(`/api/photos?${params.toString()}`)) || [];
       if (token !== overviewDetailToken || loader !== overviewLoader) return;
