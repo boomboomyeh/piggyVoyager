@@ -7,20 +7,23 @@
 
 ---
 
-## 当前状态（2026-12-20）
+## 当前状态（2026-12-21）
 
 - 线上生产：https://piggyvoyager.app （Worker `piggyvoyager-production`，R2 桶 `piggyvoyager-photos`）
 - 线上测试：https://test.piggyvoyager.app （Worker `piggyvoyager-test`，R2 桶 `piggyvoyager-photos-test`）
 - 长期分支：`develop`（测试，自动部署 CD Test）、`main`（生产，自动部署 CD Production）
-- 当前开发分支：`fix/test-env-feedback`（M21 测试环境反馈修复：地图搜索候选被压缩、iOS 收藏心形、卡片心情展示与文案修正）
-- 最近发布：M8–M16 已合并 `develop` 并部署测试环境验证；M17 已合并 `develop`（2026-12-20，PR #18），CD Test 已触发部署；`main` 仍为 `18c5b89`（M7），后续择机发布生产
-- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）
+- 当前开发分支：`docs/sync-m21-prod-import`（文档同步）
+- 最近发布：`main` 已发布至 `9f67bce`；PR #23 将 M8–M22 发布生产（2026-12-20），PR #25/#26 与 PR #27/#28 修复容器环境变量同步并支持 Secret 变更后自动重启容器
+- 线上修复（2026-12-20）：生产 `GOOGLE_MAPS_API_KEY` 更新为 GCP 有效 Key，地图恢复正常；Worker 每次请求通过 DO RPC 同步 `envVars` 与指纹，Secret 变更后下一次请求自动重启容器并加载新环境
+- 生产历史数据导入（2026-12-21）：`E:\Photo` 下 1207 张 CR2 已全部串行导入并完成转换，地点全部回填；详见「生产数据导入记录」
+- 待规划大功能：M11 批量上传弱网鲁棒性优化（Issue #8）；拍摄时间字段与前端时间交互（Issue #24）
 - 测试环境已验证：M12 地理信息（地图加载、地理接口、EXIF 自动定位）；M13 TOTP 两步登录（`totp_enabled=True`）、安全响应头、扫描路径边缘拦截（`/docs`、`/key.json` 等均为 404）；M14 前端页面（测试环境返回 M14 资源，`/manifest.webmanifest` 200 且为 `application/manifest+json`，图标 200）
+- 生产已验证（2026-12-20/21）：新密码 + TOTP 登录成功；生产地图瓦片正常（Console 无 `InvalidKey`）；1207 张 CR2 上传、转换与地点回填全部成功
 - M14 本地验证：Headless Chrome 390×844 / 1440×1000 渲染与交互检查通过（无横向溢出；旅行足迹、照片网格、整理模式、下载弹窗、上传面板、灯箱、地点底部抽屉与固定操作栏正常）；manifest/icons、HEIC MIME、静态资源响应与安全头校验通过
 - M15 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——统计（地点/照片/时间跨度/未标记）、地图照片图钉、全部足迹列表、选中足迹明信片慢速回放（自动切换/圆点）、「查看这组照片」筛选、地图不可用列表兜底、卡片/总览来回切换，无横向溢出与控制台异常
 - M16 本地验证：Headless Chrome 390×844 / 1440×1000 验证通过——默认足迹总览、清新配色与自托管字体（站酷快乐体 + Nunito）、按缩放级别聚合/拆分（世界视角聚合为「2 个足迹」、放大后拆分为独立图钉、点击聚合放大拆分）、图钉随缩放尺寸变化（56px → 74px → 84px）、明信片图钉/叠放/胶带/角标、选中同步、地图不可用兜底，无横向溢出与控制台异常
 - M17 本地验证：Playwright + mock API 验证通过——全部回忆分页拉取/单地点切换、开屏动画时长与跳过、欢迎明信片桌面/移动端布局、单只桌宠漫游/点击/拖拽/移动端隐藏/reduced-motion；图标尺寸校验与资源替换完成
-- 测试环境已知待观察项：真实 CR2 转换需实测；旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 的 iPhone Safari 真机「添加到主屏幕」/standalone/安全区仍待人工确认（清单见 `docs/deploy.md` 5.5）
+- 测试环境已知待观察项：旧照片不回填 WebP（保持现状，前端显示占位不加载原图）；M14 的 iPhone Safari 真机「添加到主屏幕」/standalone/安全区仍待人工确认（清单见 `docs/deploy.md` 5.5）
 - 质量门禁：`ruff check .`、`ruff format --check .`、`mypy app main.py`、`pytest`（当前 183 passed）、`npx tsc --noEmit`、`node --check static/*.js`
 - 依赖已锁定：`requirements.txt` 加入 `pillow==13.0.0`、`pillow-heif==1.9.0`、`rawpy==0.28.0`（`numpy==2.5.5` 为 rawpy 依赖）、`httpx==0.28.1`（Google Geocoding 请求）、`pyotp==2.12.5`（TOTP）
 - R2 CORS 已配置：测试桶 `piggyvoyager-photos-test` 允许 `https://test.piggyvoyager.app` + localhost；生产桶 `piggyvoyager-photos` 允许 `https://piggyvoyager.app`
@@ -42,16 +45,18 @@
 | M9 | 相册功能优化：上传校验、异步格式转换（WebP/CR2→JPEG）、批量上传/下载、删除 | ✅ 已完成 | 2026-12-18 经 PR #6 合并 `develop`（`342cc07`）并部署测试环境 |
 | M10 | 前端体验与传输链路优化：两级 WebP、presigned URL 直连上传/下载、多格式下载、格式筛选 | ✅ 已完成 | 2026-12-18 经 PR #7 合并 `develop`（`90e9d13`）并部署测试环境，端到端验证通过 |
 | M11 | 批量上传弱网鲁棒性优化：单文件队列、幂等确认、暂存清理、大文件分片续传 | ⏳ 待规划 | GitHub Issue #8，详见「M11」章节与 issue 正文 |
-| M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，待合并 `develop` 部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
+| M12 | 地图选点与地理信息自动填充：iPhone EXIF GPS 自动读取 + 佳能 web 上传 Google 地图选点/逆地理编码 | ✅ 已完成 | 12.1–12.6 已完成，PR #10 合并 `develop` 并部署测试环境验证；设计见 `docs/design.md` 第 12 节 |
 | M13 | 双因素认证：TOTP Authenticator（避免国外短信不可用）+ 安全加固 | ✅ 已完成 | 13.1–13.3 已完成，已合并 `develop` 并部署测试环境验证；见「M13」章节 |
 | M14 | 前端风格、UI/UX 优化、iOS 手机端适配与 PWA 主屏幕 | ✅ 已完成 | PR #15 合并 `develop`（`ca21310`）并部署测试环境验证；iPhone 真机 PWA 确认清单见 `docs/deploy.md` 5.5 |
 | M15 | 足迹总览：地图照片图钉、统计与选中足迹明信片回放 | ✅ 已完成 | PR #16 合并 `develop`（`9da1333`）并部署测试环境验证；见「M15」章节 |
 | M16 | 清新视觉与足迹总览优化：配色/字体、默认总览、缩放聚合、明信片图钉 | ✅ 已完成 | PR #17 合并 `develop`（`0f51991`）并部署测试环境验证；见「M16」章节 |
-| M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | ✅ 已完成 | 2026-12-20 经 PR #18 rebase 合并 `develop`（`a2671a3`）；17.1–17.4 全部完成，CD Test 已触发；见「M17」章节 |
+| M17 | 时间戳统一与前端交互优化：created_at 统一、全部回忆回放、开屏动画、单只桌宠 | ✅ 已完成 | 2026-12-20 经 PR #18 rebase 合并 `develop`（`a2671a3`）；17.1–17.4 全部完成，已随 PR #23 发布生产；见「M17」章节 |
 | M18 | 体验修复与收藏：品牌图标统一、欢迎开屏按钮、全部回忆卡片对齐、信息编辑、收藏与展示优先 | ✅ 已完成 | 随 PR #19 合并 `develop`；含 18.1–18.5；见「M18」章节 |
 | M19 | 首屏预取与即时交互：开屏/首页数据复用、关键图片预取、收藏与编辑乐观更新 | ✅ 已完成 | 经 PR #20 合并 `develop`（`8dabf02`）；含 19.1–19.3；见「M19」章节 |
 | M20 | 碎碎念、心情与地图搜索联动：字段语义、24 个 SVG 心情单选、搜索自动联想与候选选择 | ✅ 已完成 | 经 PR #20 合并 `develop`（`f3b03a7`）；含 20.1–20.3；见「M20」章节 |
-| M21 | 测试环境反馈修复：搜索候选布局、iOS 收藏心形 SVG、卡片心情展示、焦虑文案 | ✅ 已完成 | 分支 `fix/test-env-feedback`；见「M21」章节 |
+| M21 | 测试环境反馈修复：搜索候选布局、iOS 收藏心形 SVG、卡片心情展示、焦虑文案 | ✅ 已完成 | PR #21 合并 `develop`（`b3f6a4a`）；心情图标修复 PR #22（`19aa79a`）；随 PR #23 发布生产（2026-12-20）；见「M21」章节 |
+
+> PR #23 标题为「发布 M8–M22 到生产环境」；计划表未单列 M22 章节，发布前的心情图标修复记录在 M21 执行情况中。
 
 ---
 
@@ -83,7 +88,7 @@
 
 ---
 
-## M8 待办修复与工程加固（当前分支 `feat/backlog-fixes`）
+## M8 待办修复与工程加固（已完成，分支 `feat/backlog-fixes` 已合并删除）
 
 已确认的实现选择：naive datetime 拒绝并返回 422；上传索引保存失败时回滚内存并删除 R2 照片；前端采用页码分页；范围包含全部 7 项。
 
@@ -99,12 +104,12 @@
 
 ---
 
-## M9 相册功能优化（当前分支 `feat/album-enhancements`）
+## M9 相册功能优化（已完成，分支 `feat/album-enhancements` 已合并删除）
 
 已确认的规格与实现选择（详见 `docs/design.md`）：
 
 - 上传白名单：`jpg/jpeg/png/webp/cr2/heif(heic)`，单文件最大 50MB，后端按魔数校验
-- 转换产物：保留原图；所有照片异步生成 WebP 预览（长边 ≤ 2560）；CR2 额外生成全尺寸 JPEG；旧照片默认 `ready`、前端回退原图
+- 转换产物：保留原图；所有照片异步生成 WebP 预览（M9 初始规格为长边 ≤ 2560，M10 调整为浏览图 2048、缩略图 480 两级 WebP）；CR2 额外生成全尺寸 JPEG；旧照片默认 `ready`、前端回退原图
 - 异步转换：容器内单 worker 队列 + `asyncio.to_thread`；状态 `pending/processing/ready/failed`；启动时恢复未完成任务
 - 批量上传：后端 `POST /api/photos/batch` 多文件 + 前端按总大小自动分批（避开 Cloudflare ~100MB 请求上限）
 - 批量下载：`POST /api/photos/download` 流式 ZIP；整批统一选 `original/webp/jpeg`；普通照片无标准 JPEG 时回退原图
@@ -118,11 +123,11 @@
 | 9.3 | 批量上传：`POST /api/photos/batch`（逐文件结果）+ 前端多选、预检、自动分批、处理中轮询；补 UT | ✅ 已完成 | 新增批量上传接口（逐文件成功/失败结果）；前端支持 `multiple` 多选、格式/50MB 预检、按 80MB/20 个自动分批、上传状态提示、转换中占位与 3 秒轮询、WebP 预览展示；补 UT |
 | 9.4 | 删除能力：单个/批量删除接口 + 前端勾选确认 + R2 全对象清理 + 转换竞态处理；补 UT | ✅ 已完成 | `PhotoService.delete_photos` 锁内移除元数据并保存、锁外清理原图与派生对象（失败记 warning，保存失败回滚内存）；新增 `DELETE /api/photos/{id}` 与 `POST /api/photos/batch-delete`；前端勾选/全选、单张与批量删除确认；转换 worker 写回前检查照片存在性并在删除竞态时清理产物；补 UT |
 | 9.5 | 批量下载：流式 ZIP 接口（格式选择与回退、文件名去重）+ 前端勾选与格式选择；补测试 | ✅ 已完成 | 新增 `photo_archive.py`（ZIP 内文件名按格式转换并去重、webp/jpeg 缺失时回退原图、标准库 `zipfile` 写不可 seek 流）+ `POST /api/photos/download`；前端批量下载栏统一格式选择（原图/WebP/标准 JPEG）并下载 ZIP；补 UT |
-| 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ✅ 已完成 | `design.md`、`deploy.md`、`README.md`、`CLAUDE.md` 同步 M9 结构/功能/依赖；全量 ruff/format/mypy/pytest（95 passed）/tsc 通过；Docker 镜像构建验证 Linux 依赖；测试环境验证待合并后执行 |
+| 9.6 | 文档同步与收尾：更新 design/deploy/README/development-plan；全量质量门禁；测试环境验证 | ✅ 已完成 | `design.md`、`deploy.md`、`README.md`、`CLAUDE.md` 同步 M9 结构/功能/依赖；全量 ruff/format/mypy/pytest（95 passed）/tsc 通过；Docker 镜像构建验证 Linux 依赖；已随 PR #6 部署测试环境验证 |
 
 ---
 
-## M10 前端体验与传输链路优化（已完成，分支 `feat/m10`，待部署测试环境验证）
+## M10 前端体验与传输链路优化（已完成，PR #7 合并 `develop` 并部署测试环境验证）
 
 用户反馈与需求记录（2026-12-18，M9 测试环境验证后）：
 
@@ -180,7 +185,7 @@
 
 ---
 
-## M12 地图选点与地理信息自动填充（已完成，待测试环境验证）
+## M12 地图选点与地理信息自动填充（已完成，PR #10 合并 `develop` 并部署测试环境验证）
 
 目标：为照片补充地理位置信息，支持苹果手机 EXIF 自动读取与佳能相机 Web 端地图选点。
 
@@ -191,9 +196,9 @@
 - **地图服务**：Google Maps JS API（地图展示/点击/拖拽 marker + 地址搜索）；脚本加载失败（如大陆网络不可达）降级为手动输入地点文本与经纬度
 - **逆地理编码**：后端 Google Geocoding API（服务端 key）；地图选点、地址搜索和 EXIF 自动提取共用 `GoogleGeocoder`
 - **位置来源与覆盖**：EXIF 自动填入标记 `exif`；地图选点保存标记 `map`（手动输入经纬度标记 `manual`）；手动编辑直接覆盖选中照片的原有位置；支持清空地点/坐标
-- **上传表单**：移除现有「地点」文本输入框（只保留文件/标签/备注），保持上传无感；CR2 不解析 EXIF GPS，后续地图编辑补录
+- **上传表单**：移除现有「地点」文本输入框（只保留文件/碎碎念/心情，M20 统一文案），保持上传无感；CR2 不解析 EXIF GPS，后续地图编辑补录
 - **地点文本语言**：逆地理编码自动填充使用 `language=zh-CN`，用户可手动改写
-- **本轮范围**：上传 EXIF 自动填充 + 上传后单张/批量地点编辑；**不包含** EXIF 自动填 `taken_at`（后续单独评估）
+- **本轮范围**：上传 EXIF 自动填充 + 上传后单张/批量地点编辑；**不包含** EXIF 拍摄时间（后续见 Issue #24；`taken_at` 字段已在 M17 移除）
 - **数据模型**：`Photo` 增加 `geo: GeoPoint | None`（lat/lng 校验）、`location_source: exif|map|manual`；`location` 保持可读地点文本
 - **接口**：`GET /api/config`（鉴权，返回浏览器地图 key）、`POST /api/geo/search` / `POST /api/geo/reverse`（后端 Google 代理）、`PATCH /api/photos/{id}`、`PATCH /api/photos/batch-location`（批量地点编辑）；`confirm` 不承载地图选点；`GET /api/photos` 返回 `geo`/`location`/`location_source`
 - **配置**：`GOOGLE_MAPS_API_KEY`（浏览器 key，HTTP Referrer 限制 prod/test 域名）、`GOOGLE_GEOCODING_API_KEY`（服务端 key，限制 Geocoding API）；需启用 Maps JavaScript API + Geocoding API，未配置时前端地图隐藏/仅手动输入
@@ -209,7 +214,7 @@
 | 12.5 | 前端地图弹窗与单张/批量编辑：照片/灯箱编辑入口、勾选后批量「编辑地点」、Google Maps 组件、手动坐标降级、清除地点 | ✅ 已完成 |
 | 12.6 | 测试与文档同步：EXIF/geocoder/批量编辑 UT、部署文档（Google Key 配置）、`docs/design.md`/README 更新 | ✅ 已完成 |
 
-## M13 双因素认证与安全加固（开发中）
+## M13 双因素认证与安全加固（已完成，PR #13 合并 `develop` 并部署测试环境验证）
 
 - 目标：登录增加 TOTP 第二因素，同时加固公网暴露面
 - 已确认决策：
@@ -225,7 +230,7 @@
 | 13.2 | TOTP 后端：`pyotp`、`TOTP_SECRET` 配置、两步登录接口、防重放、前端第二步输入 | ✅ 已完成 |
 | 13.3 | 部署与验证：Worker Secret 配置、测试环境部署与日志/安全头验证、文档同步 | ✅ 已完成（`TOTP_SECRET` 已配置，测试环境验证通过） |
 
-## M14 前端风格、UI/UX 优化、iOS 适配与 PWA（开发中）
+## M14 前端风格、UI/UX 优化、iOS 适配与 PWA（已完成，PR #15 合并 `develop` 并部署测试环境验证）
 
 目标：把应用中心拉回「我和女朋友一起保存、查看、探索旅行照片」的核心目的；提升视觉、移动端体验与 iOS Safari/主屏幕适配。
 
@@ -260,14 +265,14 @@
 已确认决策与实现：
 
 - **聚合口径不变**：沿用现有地点文本精确聚合（`_normalized_location` 仅做 `strip` 与空串归一），不做文本相似度或坐标聚类；坐标仅用于组内平均定位与地图图钉。
-- **入口**：「我们的旅行足迹」标题区增加 `卡片 / 足迹总览` 切换；默认仍是卡片，不改变现有照片流、搜索和整理逻辑。
+- **入口**：「我们的旅行足迹」标题区增加 `卡片 / 足迹总览` 切换；M15 初始默认仍是卡片（M16 已调整为默认进入足迹总览），不改变现有照片流、搜索和整理逻辑。
 - **统计区**：复用现有 `/api/places` 计算并展示「地点 / 照片 / 时间跨度 / 未标记照片」，不虚构国家/城市/心情。
 - **地图与图钉**：复用 Google Maps Key，使用浅色暖纸地图样式；每个有坐标的地点显示封面照片图钉 + 照片数量角标；无坐标地点与地图不可用场景统一显示「全部足迹」列表兜底；点击图钉/列表项选中足迹并同步高亮。
 - **明信片详情**：桌面端地图在左、详情在右；手机端详情在地图下方并自动滚动到可见位置。选中足迹后通过 `GET /api/photos?location=...` 拉取该地点照片（客户端按文本精确匹配），每 3 秒淡入回放下一张，支持圆点/前后切换；鼠标悬停、键盘聚焦或 `prefers-reduced-motion` 时暂停自动播放；显示地点、日期范围、照片数量与当前照片备注；「查看这 N 张照片」切回卡片并筛选主照片流。
 - **范围约束**：v1 不引入 Trip/路线数据模型、不做多日行程标题与描述；不新增后端接口或数据库结构。地图不可用时降级为统计 + 全部足迹列表 + 明信片详情。
 - **本地验证**：Headless Chrome 390×844 / 1440×1000 注入模拟地图桩验证图钉、统计、全部足迹列表、自动回放、图钉切换、「查看这组照片」筛选和地图不可用兜底；质量门禁全部通过。
 
-## M16 清新视觉与足迹总览优化（开发中，分支 `feat/fresh-ui-overview`）
+## M16 清新视觉与足迹总览优化（已完成，PR #17 合并 `develop` 并部署测试环境验证）
 
 目标：把预览确认的清新卡通配色与圆润字体应用到正式前端，并修正足迹总览的默认视图、地图缩放聚合与图钉样式。
 
@@ -305,7 +310,7 @@
 
 **17.3 执行情况**：
 - 登录前开屏使用 `static/mascots/IMG_3992.gif`（约 0.72s），与 `/api/session` 并行，结束后按登录态进入登录表单或应用；每次页面加载都会播放，点击/按键可跳过。
-- 登录成功或会话恢复后显示欢迎开屏：标题「世界很大，我们的小小足迹。」+ 最多 3 张随机明信片照片（当前先随机选取，暂未按最新时间排序）；无照片时显示提示文案；约 2s 后自动退场，可点击/按键跳过。
+- 登录成功或 TOTP 完成后显示欢迎开屏：标题「世界很大，我们的小小足迹。」+ 最多 3 张明信片照片（优先收藏，后续 M19 复用首页结果）；图片预加载完成后显示「进入我们的相册」按钮；已有会话自动登录跳过欢迎开屏（M18/M19 更新）。
 - 支持 `prefers-reduced-motion`：缩短停留时间并关闭开屏动画；开屏期间锁定页面滚动。
 - Worker 路径白名单新增 `/mascots/`；复制 `assets/IMG_3992.gif` 到 `static/mascots/`。
 - 本地 Playwright + mock API 验证：登录前开屏时长/跳过、登录后随机明信片、会话恢复流程、桌面/移动端布局、reduced-motion 行为。
@@ -325,12 +330,12 @@
 | 18.1 | 品牌图标统一：登录页/顶栏 🐷 emoji 替换为 `/icons/icon-192.png` | ✅ 已完成 |
 | 18.2 | 欢迎开屏：仅登录成功后展示，图片预加载完成后显示「进入我们的相册」按钮；会话自动登录跳过欢迎开屏 | ✅ 已完成 |
 | 18.3 | 足迹总览：全部足迹列表使用等宽网格卡片，统一尺寸与文本省略 | ✅ 已完成 |
-| 18.4 | 信息编辑：单选编辑地点/备注/标签；多选保留批量改地点；多选支持批量收藏/取消收藏 | ✅ 已完成 |
+| 18.4 | 信息编辑：单选编辑地点/碎碎念/心情（M18 初版文案为备注/标签，M20 统一改名）；多选保留批量改地点；多选支持批量收藏/取消收藏 | ✅ 已完成 |
 | 18.5 | 收藏：`Photo.favorite`、单张/批量收藏 API、卡片与灯箱收藏交互；开屏/地点封面/图钉/单地点回放收藏优先 | ✅ 已完成 |
 
 **执行情况**：
-- 后端：`Photo.favorite` 默认 `false` 兼容旧索引；`SearchQuery.favorite` 与 `GET /api/photos?favorite=true|false`；`PATCH /api/photos/{id}` 支持地点/备注/标签/收藏部分更新（省略字段不变，显式清空地点需同时传 `location=null`、`geo=null`、`source=null`）；新增 `PATCH /api/photos/batch-favorite`；地点封面优先选择收藏照片。
-- 前端：登录页与顶栏使用品牌图标；欢迎开屏等待图片预加载完成并显示手动进入按钮，收藏照片优先入卡；全部足迹卡片等宽；「编辑信息」弹窗新增备注/标签；照片卡片与灯箱收藏按钮、多选批量收藏/取消收藏；单地点明信片回放收藏优先；「全部回忆」仍按 `created_at` 升序。
+- 后端：`Photo.favorite` 默认 `false` 兼容旧索引；`SearchQuery.favorite` 与 `GET /api/photos?favorite=true|false`；`PATCH /api/photos/{id}` 支持地点/碎碎念/心情/收藏部分更新（省略字段不变，显式清空地点需同时传 `location=null`、`geo=null`、`source=null`）；新增 `PATCH /api/photos/batch-favorite`；地点封面优先选择收藏照片。
+- 前端：登录页与顶栏使用品牌图标；欢迎开屏等待图片预加载完成并显示手动进入按钮，收藏照片优先入卡；全部足迹卡片等宽；「编辑信息」弹窗支持碎碎念与心情（M20 统一文案）；照片卡片与灯箱收藏按钮、多选批量收藏/取消收藏；单地点明信片回放收藏优先；「全部回忆」仍按 `created_at` 升序。
 - 验证：后端测试 183 passed；Playwright + mock API 验证登录/会话恢复、开屏按钮与图片加载、收藏优先、卡片尺寸、信息编辑、批量收藏与移动端布局。
 
 ---
@@ -366,7 +371,7 @@
 
 ---
 
-## M21 测试环境反馈修复（已完成，分支 `fix/test-env-feedback`）
+## M21 测试环境反馈修复（已完成，PR #21 合并 `develop`；含心情图标修复 PR #22）
 
 | # | 任务 | 状态 |
 |---|------|------|
@@ -396,7 +401,7 @@
   - [x] 上传/登出/列表错误提示
   - [x] 搜索 placeholder 改为「搜索关键词...」
   - [x] 列表页码分页（每页 100 张，上一页/下一页）
-  - [ ] 前端地点/时间筛选、`taken_at` 上传留待后续迭代
+  - [ ] 前端地点/时间筛选、拍摄时间上传与展示留待后续迭代（拍摄时间见 Issue #24）
 - [x] **上传一致性**：索引保存失败时回滚内存并尽力删除已上传 R2 对象（M8.4 已完成）
 - [x] **索引版本校验**：`R2MetadataRepository.deserialize_album` 仅接受 `version: 1`（M8.3 已完成）
 - [x] **AlbumService 职责**：已统一提供 `search()` 与 `list_photos(query, limit, offset)`（M8.5 已完成）
@@ -406,16 +411,25 @@
 - [x] `Dockerfile` 使用非 root 用户 `appuser`（M8.7 已完成）
 - [x] CI 增加 TypeScript 类型检查 `npx tsc --noEmit`（M8.7 已完成）
 - [x] `.env.prod` / `.env.test` 使用说明已写入 `docs/deploy.md`；本地 `.env.test` 文件头已修正（M8 文档阶段已完成）
-- [x] 补充测试：location/start/end 搜索、`taken_at` 上传、Cookie 属性、未知路由/405/500 错误格式、索引 version/保存失败分支、分页（M8 各步骤已完成）
+- [x] 补充测试：location/start/end 搜索、时间字段上传、Cookie 属性、未知路由/405/500 错误格式、索引 version/保存失败分支、分页（M8 各步骤已完成；`taken_at` 已在 M17 移除）
+
+---
+
+## 生产数据导入记录（2026-12-21）
+
+- 来源：`E:\Photo` 下 5 个文件夹的全部 CR2 原片（Kuala Lumper 392、Moscow 341、Phuket 174、Phuket2 84、福州 216），共 1207 张，27.12 GiB；未导入 PNG/JPEG 导出件，避免重复。
+- 结果：1207/1207 `done`，失败 0 张；全部照片已批量设置地点（吉隆坡 / 莫斯科 / 普吉岛 / 福州，`location_source=manual`），`location_applied=true`。
+- 时间语义：上传时 `created_at` 记录系统接收/上传时间；上传顺序按 CR2 EXIF `DateTimeOriginal` 排序（仅影响上传顺序）；拍摄时间字段、展示与排序交互见 Issue #24，后续再批量回填。
+- 导入脚本与本地文件（不提交仓库）：`tmp_image/import_cr2.py`、`E:\Photo\.piggy-import-state.json`、`E:\Photo\.piggy-import.log`；脚本支持单实例锁、本地轮转日志和断点续传。
 
 ---
 
 ## 后续迭代方向
 
-- 元数据编辑
 - 相册分组
-- 批量导入
-- 前端地点/时间筛选、时间字段上传
+- 拍摄时间字段与前端展示/排序交互（Issue #24）
+- 通用批量导入 / 批量上传弱网鲁棒性优化（Issue #8）
+- 前端地点/时间筛选
 - 回滚流程完善（release tag 规范、`workflow_dispatch inputs.ref` 使用文档化）
 - 元数据存储评估：当照片达到数万张、需要多实例或复杂关系查询时，通过 `MetadataRepositoryProtocol` 迁移 D1 或按年份分片 `index.json`
 - 图片格式扩展：Live Photo（HEIC/JPEG + MOV）、ProRAW DNG、GIF 动图等按需评估

@@ -50,7 +50,7 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 开屏过渡：每次页面进入先显示约 0.72 秒的固定开场动画（`static/mascots/IMG_3992.gif`），与 `/api/session` 校验并行执行，结束后自动进入登录表单或应用；支持点击/按键跳过，`prefers-reduced-motion` 时缩短并关闭动画。
 - 登录成功（含 TOTP 完成）后显示欢迎开屏：标题「世界很大，我们的小小足迹。」+ 最多 3 张明信片照片，优先展示收藏照片并在图片预加载完成后将「正在翻开我们的相册…」变为可点击按钮「进入我们的相册」；已有会话自动登录时跳过欢迎开屏。
 - 足迹总览「全部足迹」列表使用等宽网格卡片，长地点名/日期自动省略。
-- 照片信息编辑：单选「编辑信息」支持备注、标签与地点；多选保留「批量改地点」并新增「收藏所选 / 取消收藏」；照片卡片与灯箱提供收藏切换。
+- 照片信息编辑：单选「编辑信息」支持碎碎念、心情与地点（M18 初版文案为备注/标签，M20 统一改名）；多选保留「批量改地点」并新增「收藏所选 / 取消收藏」；照片卡片与灯箱提供收藏切换。
 - 收藏优先：欢迎开屏、地点封面、图钉/聚合缩略图、单地点明信片回放优先展示收藏照片；「全部回忆」与主照片列表仍按 `created_at` 升序。
 - 品牌图标：登录页与顶栏标题使用 `/icons/icon-192.png`，不再使用猪 emoji。
 - 桌面宠物：登录后桌面端显示单只桌宠（默认 `static/mascots/IMG_3975.gif` 小摩托），自由漫游、移动方向翻转、点击随机台词/表情动作/爱心、可拖拽换位置；不提供切换/重新放置/隐藏控件；窄屏或触屏设备自动隐藏；页面不可见时暂停漫游；`prefers-reduced-motion` 时停止漫游和 GIF 切换，仅保留点击台词。
@@ -76,7 +76,7 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
 - 修复编辑弹窗内 `#location-search-results` 被 flex 压缩到不可见：为 `.location-modal-card .modal-body > *` 设置 `flex-shrink: 0`，由弹窗 body 统一滚动，候选列表保持完整高度。
 - 收藏心形不再使用 Unicode `♥/♡`，改用内联 SVG + `currentColor`，避免 iOS 将其替换为红色 Emoji 导致 CSS 颜色失效。
 
-**暂不做**：多用户系统、公开分享、元数据编辑、相册分组、批量导入、真实流式上传。
+**暂不做**：多用户系统、公开分享、相册分组、通用批量导入 UI、拍摄时间字段与前端时间交互（Issue #24）、真实流式上传。
 
 ---
 
@@ -117,6 +117,7 @@ PiggyVoyager 是仅两人使用的私密情侣旅游相册：
   │  HTTPS
   ▼
 Cloudflare Worker（src/index.ts，按环境部署为 piggyvoyager-production / piggyvoyager-test）
+  │  syncEnvironment(envVars, fingerprint) 通过 Durable Object RPC 同步环境变量；
   │  container.fetch(request) 全量代理到 Durable Object 上的单实例容器
   ▼
 Container（Dockerfile，uvicorn main:app --host 0.0.0.0 --port 8080）
@@ -129,6 +130,7 @@ Cloudflare R2（照片二进制 + index.json 元数据索引）
 - **test**：Worker `piggyvoyager-test`，自定义域名 `test.piggyvoyager.app`，R2 桶 `piggyvoyager-photos-test`
 - 两个环境都设置 `workers_dev: false`、`preview_urls: false`，各自拥有独立 Container 应用与独立 Secret，且 `max_instances: 1`
 - 容器镜像只安装运行时依赖（`requirements.txt`），进程以非 root 用户 `appuser`（UID 10001）运行
+- Worker 每次请求把当前 `envVars` 的 SHA-256 指纹通过 DO RPC 同步给 `PiggyVoyagerContainer`；指纹变化且容器运行中时销毁旧容器，下一次请求用最新环境变量启动新容器（更新 Secret 后无需额外部署）
 
 ### 4.2 应用分层（DDD 四层）
 
@@ -159,7 +161,7 @@ Cloudflare R2（照片二进制 + index.json 元数据索引）
 确认：浏览器 → POST /api/photos/confirm → PhotoService HEAD 校验大小 + 读取文件头魔数校验格式（不合格删除对象）→ 锁内写入 Album 并 PUT index.json → 入队异步转换
 （兼容保留：POST /api/photos 与 /api/photos/batch 经容器接收上传）
 转换：ConversionService 队列 → 单 worker → Pillow/rawpy/pillow-heif（to_thread）→ 写缩略图/浏览图 WebP（及 CR2 的 JPEG）→ 锁内更新 Photo 状态与派生 key 并 PUT index.json
-列表：浏览器 → GET /api/photos（可带 keyword/location/start/end/format）→ AlbumService → 内存搜索/排序/切片 → PhotoService 附加 thumb_url/display_url 的 presigned GET URL
+列表：浏览器 → GET /api/photos（可带 keyword/location/unplaced/start/end/format/favorite）→ AlbumService → 内存搜索/排序/切片 → PhotoService 附加 thumb_url/display_url 的 presigned GET URL
 展示：浏览器 `<img>` 直接加载 thumb_url（网格）或 display_url（灯箱）← R2 边缘网络；旧/无 WebP 照片显示占位
 兼容取图：浏览器 → GET /api/photos/{id}/content?variant=original|thumb|webp|jpeg → PhotoService → R2 get_object → 分块 StreamingResponse
 删除：浏览器 → DELETE /api/photos/{id} 或 POST /api/photos/batch-delete → 锁内移除元数据并保存索引 → 清理 R2 原图与派生对象
@@ -234,8 +236,10 @@ piggyVoyager/
 | `r2_key` | `str` | 是 | 照片二进制在 R2 中的 key |
 | `filename` | `str` | 是 | 原始文件名 |
 | `location` | `str \| None` | 否 | 地点（自由文本，如「东京·浅草寺」） |
-| `tags` | `list[str]` | 否 | 标签列表，默认 `[]` |
-| `caption` | `str` | 否 | 备注/说明，默认 `""` |
+| `geo` | `GeoPoint \| None` | 否 | 经纬度，用于足迹地图定位（见第 12.1 节） |
+| `location_source` | `Literal["exif", "map", "manual"] \| None` | 否 | 地点来源（见第 12.1 节） |
+| `tags` | `list[str]` | 否 | 心情标签列表（界面单选，保留旧多标签数据兼容），默认 `[]` |
+| `caption` | `str` | 否 | 碎碎念/说明（界面文案为「碎碎念」），默认 `""` |
 | `favorite` | `bool` | 否 | 是否收藏，默认 `false`；旧索引缺省自动为未收藏 |
 | `created_at` | `AwareDatetime` | 是 | 上传/入库时间（UTC，必须带时区）；全站统一作为照片时间戳 |
 | `updated_at` | `AwareDatetime` | 是 | 最后修改时间（必须带时区） |
@@ -291,7 +295,7 @@ piggyVoyager/
 
 | 条件 | 匹配规则 |
 |------|---------|
-| `keyword` | 大小写不敏感子串匹配 `filename` / `caption` / `location` / 任一 `tag` |
+| `keyword` | 大小写不敏感子串匹配 `filename` / `caption`（碎碎念） / `location` / 任一 `tag`（心情） |
 | `location` | 大小写不敏感子串匹配 `location` |
 | `unplaced` | `true` 时仅匹配 `location` 为空或纯空白的照片 |
 | `start` / `end` | `created_at` 闭区间 `[start, end]`；必须带时区，naive 时间返回 422 |
@@ -486,7 +490,7 @@ piggyVoyager/
 
 1. 苹果手机照片（HEIC/JPEG）：上传后异步转换 worker 用 Pillow / pillow-heif 读取 EXIF GPS IFD，DMS 转十进制；转换完成置 `ready` 时写入 `geo` 并标记 `location_source="exif"`，随后 best-effort 调用 `GoogleGeocoder.reverse` 回填地点文本（失败/超时不阻塞转换，已有地点或用户已手动编辑则不覆盖）
 2. 佳能相机照片（CR2，通常无 GPS）：上传过程不弹出地图或地点步骤，`geo` 保持 `None`，照片正常入库展示；CR2 不解析 EXIF GPS，后续用地图编辑补录
-3. 上传表单移除现有「地点」文本输入框（只保留文件/标签/备注），不提供地图选点/坐标输入；地点完全由 EXIF 自动填入或上传后地图编辑；EXIF 解析失败或没有 GPS 不影响上传与转换
+3. 上传表单移除现有「地点」文本输入框（只保留文件/碎碎念/心情），不提供地图选点/坐标输入；地点完全由 EXIF 自动填入或上传后地图编辑；EXIF 解析失败或没有 GPS 不影响上传与转换
 4. 当前不解析 EXIF 拍摄时间；系统统一使用上传/入库时间 `created_at` 作为时间戳
 
 **上传后编辑（手动）**：
